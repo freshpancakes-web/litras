@@ -1,7 +1,7 @@
 // Service worker for Litras. Lets the page open offline.
 // Change CACHE_NAME in a release to replace the cached shell.
 // All paths are relative to this file, because the site lives under a sub-path.
-const CACHE_NAME = "fc-v4";
+const CACHE_NAME = "fc-v5";
 const NETWORK_TIMEOUT_MS = 3000;
 
 const SHELL = ["./", "./fuel-calculator.html", "./prices.js", "./route-stations.js", "./drive-split.js", "./manifest.webmanifest",

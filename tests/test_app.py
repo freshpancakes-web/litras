@@ -245,7 +245,10 @@ class AppTest(unittest.TestCase):
     # ----- prices and results -----
 
     def test_default_trip_costs(self):
-        self.open()
+        page = self.open()
+        self.assertEqual(self.value("distance"), "0")   # trips start at 0 km
+        self.assertEqual(self.text("rCost"), "0.00")
+        page.fill("#distance", "100")
         self.assertEqual(self.text("rCost"), "13.71")
         self.assertEqual(self.text("rKm"), "100.0 km")
         self.assertEqual(self.value("price"), "1.959")
@@ -353,7 +356,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.value("dest"), "")
         self.assertEqual(page.locator(".pin").count(), 0)
         self.assertTrue(page.locator("#locMsg").is_hidden())
-        self.assertEqual(self.text("rCost"), "13.71")
+        self.assertEqual(self.text("rCost"), "0.00")
 
     def test_calculate_with_empty_fields_asks_for_them(self):
         page = self.open()

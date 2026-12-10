@@ -384,7 +384,7 @@ button.loc-btn { position: absolute; top: -1px; right: 0; z-index: 1; font-size:
         <span class="msg" id="routeMsg" role="status"></span>
       </div>
       <div class="row2">
-        <label for="distance">Distance (km) <input id="distance" type="number" step="0.1" min="0" value="100"></label>
+        <label for="distance">Distance (km) <input id="distance" type="number" step="0.1" min="0" value="0"></label>
         <label for="duration">Drive time <input id="duration" type="text" value="" placeholder="From route" readonly></label>
       </div>
       <div class="hint" id="distHint">Example distance. Calculate a route to fill this in, or type your own.</div>
@@ -1136,13 +1136,39 @@ function placesChanged() {
   if (lastRoute) $("distHint").textContent = "Places changed. Calculate the route again to update the distance.";
 }
 
-async function photon(q, limit) {
+// fetch() with a time limit, so a slow free server cannot leave the app waiting for a minute.
+async function fetchWithTimeout(url, opts, ms, what) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    return await fetch(url, Object.assign({}, opts || {}, { signal: ctl.signal }));
+  } catch (e) {
+    if (e.name === "AbortError") throw new Error(what + " did not answer within " + Math.round(ms / 1000) + " seconds. It may be busy, try again in a minute.");
+    throw e;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function photon(q, limit, ms) {
   const url = "https://photon.komoot.io/api/?q=" + encodeURIComponent(q) + "&limit=" + limit + "&lang=en&lat=55.17&lon=23.9";
-  const res = await fetch(url);
+  const res = await fetchWithTimeout(url, null, ms || 5000, "The address search");
   if (!res.ok) throw new Error("Address search failed (HTTP " + res.status + ").");
   const data = await res.json();
   return (data.features || []).map((f) => ({
     lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], label: photonLabel(f.properties || {})
+  }));
+}
+
+// Fallback geocoder. Its usage policy allows single lookups like this, but not search-as-you-type.
+async function nominatim(q) {
+  const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=en&q=" + encodeURIComponent(q);
+  const res = await fetchWithTimeout(url, null, 8000, "The address search");
+  if (!res.ok) throw new Error("Address search failed (HTTP " + res.status + ").");
+  const data = await res.json();
+  return (data || []).map((d) => ({
+    lat: parseFloat(d.lat), lng: parseFloat(d.lon),
+    label: (d.display_name || q).split(", ").filter((x, i, a) => i < 2 || i === a.length - 1).join(", ")
   }));
 }
 
@@ -1264,7 +1290,12 @@ async function resolvePlace(holder, prop, input) {
   if (holder[prop]) return holder[prop];
   const q = input.value.trim();
   if (!q) throw new Error("Enter both From and To.");
-  const r = await photon(q, 1);
+  let r;
+  try {
+    r = await photon(q, 1, 6000);
+  } catch (e) {
+    r = await nominatim(q);   // Photon is slow or down: use OpenStreetMap's own geocoder for this one lookup
+  }
   if (!r.length) throw new Error('Could not find "' + q + '".');
   holder[prop] = r[0];
   input.value = r[0].label;
@@ -1322,11 +1353,11 @@ function addStop(focus) {
 async function fetchRoute(points) {
   const orsKey = store.get("fc.orsKey");
   if (orsKey) {
-    const res = await fetch("https://api.openrouteservice.org/v2/directions/driving-car/geojson", {
+    const res = await fetchWithTimeout("https://api.openrouteservice.org/v2/directions/driving-car/geojson", {
       method: "POST",
       headers: { "Content-Type": "application/json", "Authorization": orsKey },
       body: JSON.stringify({ coordinates: points.map((p) => [p.lng, p.lat]) })
-    });
+    }, 15000, "The routing server");
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const err = data.error;
@@ -1344,7 +1375,7 @@ async function fetchRoute(points) {
   }
   const url = "https://router.project-osrm.org/route/v1/driving/" + points.map((p) => p.lng + "," + p.lat).join(";") +
     "?overview=full&geometries=geojson&annotations=distance,duration";
-  const res = await fetch(url);
+  const res = await fetchWithTimeout(url, null, 15000, "The routing server");
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.code !== "Ok" || !data.routes || !data.routes.length) {
     throw new Error(data.message || (res.ok ? "No driving route found." : "Routing server error (HTTP " + res.status + ")."));

@@ -298,7 +298,7 @@ class OfflineTest(unittest.TestCase):
             p.wait_for_timeout(100)
         keys = p.evaluate("caches.keys()")
         self.assertIn("other-project", keys)
-        self.assertIn("fc-v4", keys)
+        self.assertIn("fc-v5", keys)
         self.assertNotIn("fc-old", keys)
 
     def test_route_stations_js_cached(self):
