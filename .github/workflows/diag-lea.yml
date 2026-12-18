@@ -11,8 +11,9 @@ jobs:
       - run: |
           B=https://degalukainos.ena.lt
           curl -sSL -A "Mozilla/5.0" $B/assets/index-BpmvniJ1.js -o /tmp/i.js
-          grep -oE '"assets/[^"]+\.js"' /tmp/i.js | sort -u
-          for f in $(grep -oE '"assets/[^"]+\.js"' /tmp/i.js | tr -d '"' | sort -u); do
+          grep -oE '.{0,200}__vite__mapDeps.{0,300}' /tmp/i.js | head -5
+          for f in $(grep -oE '[A-Za-z0-9_./-]+-[A-Za-z0-9_-]{8}\.js' /tmp/i.js | sed 's#^\./##; s#^assets/##' | sort -u); do
+            f=assets/$f
             echo "=== $f"
             curl -sSL -A "Mozilla/5.0" "$B/$f" -o /tmp/c.js; wc -c /tmp/c.js
             grep -oE '.{0,200}(fetch\(|axios|/api|\.json|endpoint|baseURL|writeFile|json_to_sheet|xlsx)[^;]{0,250}' /tmp/c.js | head -40 || true
