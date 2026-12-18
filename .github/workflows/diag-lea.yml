@@ -10,7 +10,10 @@ jobs:
     steps:
       - run: |
           A=https://api-degalukainos.ena.lt/api/v1
-          curl -sS -A "Mozilla/5.0" -D /tmp/h "$A/public/prices/latest" -o /tmp/p.json -w "code=%{http_code} size=%{size_download}\n"; cat /tmp/h
+          for t in 1 2 3 4 5 6 7 8 9 10; do
+            c=$(curl -sS -A "Mozilla/5.0" -H "Accept: application/json" -H "Origin: https://degalukainos.ena.lt" -H "Referer: https://degalukainos.ena.lt/" -D /tmp/h "$A/public/prices/latest" -o /tmp/p.json -w "%{http_code}")
+            echo "try $t code=$c"; [ "$c" = 200 ] && break; grep -i "retry-after\|ratelimit" /tmp/h; sleep $((t*5))
+          done; cat /tmp/h
           python3 - <<'PY'
           import json, collections
           d = json.load(open('/tmp/p.json'))
@@ -22,7 +25,3 @@ jobs:
               print(k, len(vals), vals.most_common(4))
           print({k: v for k, v in d.items() if k != 'data'})
           PY
-          curl -sS -A "Mozilla/5.0" "$A/public/map-settings" | head -c 1500; echo
-          for p in public/prices public/prices/history public/prices/dates "public/prices?date=2026-12-10" public/stations; do
-            echo "=== $p"; curl -sS -A "Mozilla/5.0" "$A/$p" -w "\ncode=%{http_code}\n" | head -c 400; echo
-          done
