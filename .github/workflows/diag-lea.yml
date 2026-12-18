@@ -9,11 +9,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          U='https://ltenergagen.sharepoint.com/:x:/s/intra/doc/IQBfrNG1U7XYR5LAZBxiytLDARSs2Dah4n5ehD0IaSg0dUs?e=7t6GjA'
-          for v in "$U&download=1" "$U"; do
-            echo "=== $v"
-            curl -sS -L -A "Mozilla/5.0" -c /tmp/j -b /tmp/j -D - -o /tmp/body "$v" -w "final=%{url_effective} code=%{http_code}\n" | grep -iE "^(HTTP|location|content-type|content-disposition|final)" || true
-            head -c 4 /tmp/body | xxd | head -1
-            python3 -c "import re,sys,html;t=open('/tmp/body',encoding='utf-8',errors='replace').read();t=re.sub(r'(?s)<(script|style)[^>]*>.*?</\\1>',' ',t);t=html.unescape(re.sub(r'<[^>]+>',' ',t));print(re.sub(r'\\s+',' ',t)[:2000])"
-            grep -oE 'correlationId[^,]{0,80}|SPRequestGuid[^,]{0,60}' /tmp/body | head -3 || true
+          B=https://degalukainos.ena.lt
+          curl -sSL -A "Mozilla/5.0" $B/ -o /tmp/index.html -w "code=%{http_code}\n"
+          head -c 3000 /tmp/index.html; echo
+          for s in $(grep -oE '(src|href)="[^"]+\.(js|json)[^"]*"' /tmp/index.html | cut -d'"' -f2); do
+            case $s in http*) u=$s;; /*) u=$B$s;; *) u=$B/$s;; esac
+            echo "=== $u"
+            curl -sSL -A "Mozilla/5.0" "$u" -o /tmp/s.js
+            grep -oE '.{0,120}(xlsx|XLSX|excel|Excel|/api/|fetch\(|\.csv|download|export)[^"]{0,160}' /tmp/s.js | head -40 || true
+            grep -oE '"(https?:)?//[^"]+"|"/api[^"]*"' /tmp/s.js | sort -u | head -40 || true
           done
