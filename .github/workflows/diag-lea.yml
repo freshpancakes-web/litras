@@ -9,13 +9,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          B=https://degalukainos.ena.lt
-          curl -sSL -A "Mozilla/5.0" $B/assets/index-BpmvniJ1.js -o /tmp/i.js
-          grep -oE '.{0,200}__vite__mapDeps.{0,300}' /tmp/i.js | head -5
-          for f in $(grep -oE '[A-Za-z0-9_./-]+-[A-Za-z0-9_-]{8}\.js' /tmp/i.js | sed 's#^\./##; s#^assets/##' | sort -u); do
-            f=assets/$f
-            echo "=== $f"
-            curl -sSL -A "Mozilla/5.0" "$B/$f" -o /tmp/c.js; wc -c /tmp/c.js
-            grep -oE '.{0,200}(fetch\(|axios|/api|\.json|endpoint|baseURL|writeFile|json_to_sheet|xlsx)[^;]{0,250}' /tmp/c.js | head -40 || true
-            grep -oE '["`'"'"'](https?:)?//[^"`'"'"']+["`'"'"']|["`'"'"']/[a-zA-Z_][^"`'"'"' ]{2,80}["`'"'"']' /tmp/c.js | sort -u | head -60 || true
+          A=https://api-degalukainos.ena.lt/api/v1
+          curl -sS -A "Mozilla/5.0" -D /tmp/h "$A/public/prices/latest" -o /tmp/p.json -w "code=%{http_code} size=%{size_download}\n"; cat /tmp/h
+          python3 - <<'PY'
+          import json, collections
+          d = json.load(open('/tmp/p.json'))
+          print({k: (type(v).__name__, (len(v) if hasattr(v,'__len__') else v)) for k, v in d.items()})
+          rows = d.get('data') or []
+          print(json.dumps(rows[:3], ensure_ascii=False, indent=1))
+          for k in (rows[0].keys() if rows else []):
+              vals = collections.Counter(str(r.get(k)) for r in rows)
+              print(k, len(vals), vals.most_common(4))
+          print({k: v for k, v in d.items() if k != 'data'})
+          PY
+          curl -sS -A "Mozilla/5.0" "$A/public/map-settings" | head -c 1500; echo
+          for p in public/prices public/prices/history public/prices/dates "public/prices?date=2026-12-10" public/stations; do
+            echo "=== $p"; curl -sS -A "Mozilla/5.0" "$A/$p" -w "\ncode=%{http_code}\n" | head -c 400; echo
           done
