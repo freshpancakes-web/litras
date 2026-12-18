@@ -16,12 +16,16 @@ jobs:
           done; cat /tmp/h
           python3 - <<'PY'
           import json, collections
-          d = json.load(open('/tmp/p.json'))
-          print({k: (type(v).__name__, (len(v) if hasattr(v,'__len__') else v)) for k, v in d.items()})
-          rows = d.get('data') or []
-          print(json.dumps(rows[:3], ensure_ascii=False, indent=1))
-          for k in (rows[0].keys() if rows else []):
-              vals = collections.Counter(str(r.get(k)) for r in rows)
-              print(k, len(vals), vals.most_common(4))
-          print({k: v for k, v in d.items() if k != 'data'})
+          rows = json.load(open('/tmp/p.json'))['data']
+          d = collections.Counter(); h = collections.Counter(); none = collections.Counter()
+          for r in rows:
+              for f, v in (r.get('prices') or {}).items():
+                  t = (v or {}).get('submitted_at') or 'NONE'
+                  d[(f, t[:10])] += 1; h[t[11:13]] += 1
+                  if (v or {}).get('price') is None: none[(f, t[:10])] += 1
+          for k in sorted(d): print(k, d[k], 'none=%d' % none[k])
+          print(sorted(h.items()))
+          print(sum(1 for r in rows if not r.get('latitude')), 'without coords')
+          print(collections.Counter(type(r['prices']).__name__ for r in rows))
+          print([r for r in rows if not r.get('prices')][:2])
           PY
