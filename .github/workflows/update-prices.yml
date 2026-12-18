@@ -1,5 +1,5 @@
-# Refreshes prices.js from the Lithuanian Energy Agency (LEA) file on weekdays and commits it when the
-# price date moves forward. LEA collects prices at about 10:00 on working days.
+# Refreshes prices.js from the Lithuanian Energy Agency (LEA) price map on weekdays and commits it when the
+# price date moves forward or the same day's prices change. LEA collects prices at about 10:00 on working days.
 # Cron times are UTC: 09:00, 10:30, 12:00 and 14:30 are 11:00, 12:30, 14:00 and 16:30 in Vilnius in
 # winter (12:00, 13:30, 15:00 and 17:30 in summer).
 # GitHub can start scheduled runs hours late. The Mac's trigger (update_from_github.sh, which runs
@@ -35,8 +35,10 @@ jobs:
           after=$(grep -o '"date":"[0-9-]*"' prices.js | head -1 | cut -d'"' -f4)
           echo "before=$before after=$after"
           # Keep the new file when its date is later, so an older file never replaces a newer one.
-          # An equal date is kept too when new station positions were found (station-coords.json changed).
-          if [[ "$after" > "$before" ]] || { [[ "$after" == "$before" ]] && ! git diff --quiet -- station-coords.json; }; then
+          # An equal date is kept too when prices changed during the day (stations can send them late)
+          # or new station positions were found (station-coords.json changed).
+          strip() { sed 's/"generated":"[^"]*",//' "$@"; }
+          if [[ "$after" > "$before" ]] || { [[ "$after" == "$before" ]] && { ! git diff --quiet -- station-coords.json || ! cmp -s <(git show HEAD:prices.js | strip) <(strip prices.js); }; }; then
             echo "Keeping the new files."
           else
             echo "No newer price date yet, nothing to commit."
@@ -55,6 +57,6 @@ jobs:
           git push
 
       # Fails the job, and so emails the owner, if the prices have stopped changing. That is what happens
-      # if LEA starts a new file in January and the old link still works.
+      # if LEA stops updating its price map or the API changes.
       - name: Check the prices are recent
         run: python3 update_prices.py --check-fresh

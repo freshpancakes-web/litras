@@ -251,5 +251,101 @@ class PositionsTests(unittest.TestCase):
         self.assertIn("git diff --quiet -- station-coords.json", text)
 
 
+def api_station(addr="Alytus, Kauno g. 73, 62107", company="AB Orlen Baltics Retail", sent="2026-12-18 10:00:00",
+                petrol=1.569, diesel=1.939, lpg=0.959, lat=54.40333915, lon=24.03722399):
+    return {"company": {"name": company}, "gas_station_name": "Orlen", "municipality": "Alytaus m. sav.",
+            "address": addr, "latitude": lat, "longitude": lon,
+            "prices": {"benzinas_95": {"price": petrol, "submitted_at": sent},
+                       "dyzelinas": {"price": diesel, "submitted_at": sent},
+                       "snd": {"price": lpg, "submitted_at": sent}}}
+
+
+class ApiTests(unittest.TestCase):
+    def test_reads_prices_and_positions(self):
+        rows, positions = up.parse_api([api_station()])
+        day = dt.date(2026, 12, 18)
+        self.assertIn((day, "AB Orlen Baltics Retail", "Alytaus m. sav.", "Alytus, Kauno g. 73, 62107", "petrol95", 1.569), rows)
+        self.assertIn((day, "AB Orlen Baltics Retail", "Alytaus m. sav.", "Alytus, Kauno g. 73, 62107", "lpg", 0.959), rows)
+        self.assertEqual(positions, {"Alytus, Kauno g. 73, 62107": [54.40334, 24.03722]})
+        data = up.build(rows)
+        self.assertEqual(data["date"], "2026-12-18")
+        self.assertEqual(data["stations"][0]["c"], "Orlen Baltics Retail")
+        self.assertEqual(data["stations"][0]["d"], 1.939)
+
+    def test_missing_and_impossible_prices_are_not_reported(self):
+        rows, _ = up.parse_api([api_station(petrol=None, diesel=19.39)])
+        prices = {r[4]: r[5] for r in rows}
+        self.assertEqual(prices, {"petrol95": None, "diesel": None, "lpg": 0.959})
+
+    def test_the_date_is_the_day_most_prices_were_sent(self):
+        stations = [api_station("A %d" % i) for i in range(3)]
+        stations.append(api_station("Old", sent="2026-12-10 10:00:00"))
+        stations.append(api_station("Early", sent="2026-12-19 08:00:00"))
+        rows, _ = up.parse_api(stations)
+        self.assertEqual({r[0] for r in rows}, {dt.date(2026, 12, 18)})
+        by_addr = {(r[3], r[4]): r[5] for r in rows}
+        self.assertIsNone(by_addr[("Old", "diesel")])        # an old price counts as not reported
+        self.assertEqual(by_addr[("Early", "diesel")], 1.939)  # a newer one is still today's price
+
+    def test_positions_outside_lithuania_are_ignored(self):
+        _, positions = up.parse_api([api_station(lat=0, lon=0)])
+        self.assertEqual(positions, {})
+
+    def test_retries_when_rate_limited(self):
+        import urllib.error
+        body = io.BytesIO(json.dumps({"data": [api_station()]}).encode())
+        ok = mock.MagicMock()
+        ok.__enter__.return_value = body
+        limited = urllib.error.HTTPError(up.API_URL, 429, "Too Many", {"Retry-After": "3"}, None)
+        waits = []
+        with mock.patch("urllib.request.urlopen", side_effect=[limited, ok]):
+            rows = up.fetch_api(sleep=waits.append)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(waits, [5])
+
+    def test_gives_up_after_the_last_try(self):
+        import urllib.error
+        limited = urllib.error.HTTPError(up.API_URL, 429, "Too Many", {"Retry-After": "1"}, None)
+        with mock.patch("urllib.request.urlopen", side_effect=limited):
+            with self.assertRaises(urllib.error.HTTPError):
+                up.fetch_api(tries=2, sleep=lambda s: None)
+
+    def test_main_uses_the_api_and_its_positions(self):
+        def boom(url):
+            raise AssertionError("address lookup used")
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "prices.js")
+            with mock.patch.object(up, "fetch_api", return_value=[api_station()]), \
+                    mock.patch.object(up, "download", side_effect=AssertionError("Excel used")), \
+                    mock.patch.object(up, "COORDS_FILE", os.path.join(d, "station-coords.json")), \
+                    mock.patch.object(up.geocode_stations, "http_get", boom), \
+                    redirect_stdout(io.StringIO()):
+                with mock.patch.object(up, "DEFAULT_OUT", out):
+                    code = up.main(["update_prices.py"])
+            data = up.read_prices_js(out)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["date"], "2026-12-18")
+        self.assertEqual(data["stations"][0]["g"], [54.40334, 24.03722])
+
+    def test_main_falls_back_to_excel_when_the_api_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "prices.js")
+            with mock.patch.object(up, "fetch_api", side_effect=RuntimeError("down")), \
+                    mock.patch.object(up, "download", side_effect=RuntimeError("link disabled")), \
+                    mock.patch.object(up, "current_xlsx_url", return_value="x"), \
+                    mock.patch.object(up, "newest_local_xlsx", return_value=None), \
+                    mock.patch.object(up, "DEFAULT_OUT", out), \
+                    redirect_stdout(io.StringIO()) as buf:
+                code = up.main(["update_prices.py"])
+        self.assertEqual(code, 1)
+        self.assertIn("Price API failed", buf.getvalue())
+        self.assertIn("Download failed", buf.getvalue())
+
+    def test_workflow_keeps_same_day_price_changes(self):
+        with open(os.path.join(ROOT, ".github", "workflows", "update-prices.yml"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("git show HEAD:prices.js", text)
+
+
 if __name__ == "__main__":
     unittest.main()

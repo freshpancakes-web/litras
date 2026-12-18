@@ -33,7 +33,7 @@ Once opened online, the page opens offline too. Offline, the calculator, your ca
 | `route-stations.js`, `drive-split.js` | Route maths: stations along the route, and the city/mixed/highway split from road speeds (below 60 km/h city, above 85 km/h highway). |
 | `prices.js` | Station prices, written by `update_prices.py`. Don't edit it by hand. |
 | `station-coords.json` | Map positions looked up from station addresses (OpenStreetMap), written by `update_prices.py`. Don't edit it by hand. |
-| `update_prices.py` | Finds LEA's newest Excel file, downloads it and writes `prices.js`, keeping about a year of history across files. `--no-geocode` skips looking up positions. `--check-fresh` fails if the prices are more than 7 days old. Python 3 standard library only. |
+| `update_prices.py` | Gets the latest station prices and map positions from the API behind LEA's price map (degalukainos.ena.lt), falling back to LEA's yearly Excel file, and writes `prices.js`, keeping about a year of history across files. `--no-geocode` skips looking up positions. `--check-fresh` fails if the prices are more than 7 days old. Python 3 standard library only. |
 | `schedule_prices.sh` | Optional: installs a macOS job that runs `update_from_github.sh` on weekdays at 10:45, 12:00 and 15:00. |
 | `update_from_github.sh` | Asks GitHub to refresh the prices, waits up to 3 minutes, then pulls them into this folder (only on `main`, fast-forward only; it discards nothing except local changes to `prices.js` and `station-coords.json`). |
 | `.github/workflows/update-prices.yml` | Runs the updater on GitHub on weekdays and commits prices only when their date is later than the current file's (or when new station positions were found). |
