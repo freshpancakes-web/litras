@@ -14,5 +14,6 @@ jobs:
             echo "=== $v"
             curl -sS -L -A "Mozilla/5.0" -c /tmp/j -b /tmp/j -D - -o /tmp/body "$v" -w "final=%{url_effective} code=%{http_code}\n" | grep -iE "^(HTTP|location|content-type|content-disposition|final)" || true
             head -c 4 /tmp/body | xxd | head -1
-            head -c 3000 /tmp/body | tr '\n' ' ' | sed 's/<script[^>]*>.*//' | head -c 1500; echo
+            python3 -c "import re,sys,html;t=open('/tmp/body',encoding='utf-8',errors='replace').read();t=re.sub(r'(?s)<(script|style)[^>]*>.*?</\\1>',' ',t);t=html.unescape(re.sub(r'<[^>]+>',' ',t));print(re.sub(r'\\s+',' ',t)[:2000])"
+            grep -oE 'correlationId[^,]{0,80}|SPRequestGuid[^,]{0,60}' /tmp/body | head -3 || true
           done
