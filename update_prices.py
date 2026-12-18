@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Builds prices.js for fuel-calculator.html from the Lithuanian Energy Agency (LEA) daily fuel price file.
+"""Builds prices.js for fuel-calculator.html from the Lithuanian Energy Agency (LEA) daily fuel prices.
+
+The prices come from the API behind LEA's price map (https://degalukainos.ena.lt/). If that fails, the
+script falls back to LEA's yearly Excel file, then to a DK-<year>.xlsx file next to this script.
 
 Usage:
-    python3 update_prices.py                 download the LEA Excel file, write prices.js next to this script
+    python3 update_prices.py                 get the latest LEA prices, write prices.js next to this script
     python3 update_prices.py FILE.xlsx       use a file you already downloaded
     python3 update_prices.py FILE.xlsx OUT   also choose where prices.js is written
     python3 update_prices.py --check-fresh   exit 1 if prices.js is more than 7 days old
@@ -20,6 +23,8 @@ import os
 import re
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -29,6 +34,9 @@ from collections import defaultdict
 import geocode_stations
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+API_URL = "https://api-degalukainos.ena.lt/api/v1/public/prices/latest"
+API_FUELS = {"benzinas_95": "petrol95", "dyzelinas": "diesel", "snd": "lpg"}
+API_TRIES = 8                            # the API allows 60 requests a minute per address and GitHub shares addresses
 XLSX_URL = "https://ltenergagen.sharepoint.com/:x:/s/intra/doc/IQBfrNG1U7XYR5LAZBxiytLDARSs2Dah4n5ehD0IaSg0dUs?e=7t6GjA"
 LEA_PAGE = "https://www.ena.lt/dk-pr-pr-duomenys/"
 LEA_FILE_HOST = "ltenergagen.sharepoint.com"
@@ -47,7 +55,81 @@ def log(msg):
     print("[%s] %s" % (dt.datetime.now().strftime("%Y-%m-%d %H:%M"), msg), flush=True)
 
 
-# ---------- Getting the file ----------
+# ---------- Getting the prices from LEA's price map API ----------
+
+def fetch_api(url=API_URL, tries=API_TRIES, sleep=time.sleep):
+    """The station list from LEA's price map. Waits and tries again when the API says too many requests."""
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+    for attempt in range(1, tries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            rows = data.get("data") if isinstance(data, dict) else None
+            if not isinstance(rows, list) or not rows:
+                raise RuntimeError("the price API returned no stations")
+            return rows
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or attempt == tries:
+                raise
+            try:
+                wait = min(max(int(e.headers.get("Retry-After") or 0), 1), 60)
+            except ValueError:
+                wait = 10
+            wait = max(wait, 5 * attempt)
+            log("Price API answered %d, trying again in %d s..." % (e.code, wait))
+            sleep(wait)
+
+
+def _api_day(entry):
+    try:
+        return dt.date.fromisoformat(str(entry.get("submitted_at") or "")[:10])
+    except ValueError:
+        return None
+
+
+def parse_api(stations):
+    """Turns the API's stations into the same rows parse() reads from the Excel file, plus the map positions
+    the API gives for each address. The price date is the day most prices were sent on. A price sent before
+    that day counts as not reported, like "nepateikė" in the Excel file."""
+    days = defaultdict(int)
+    for st in stations:
+        for entry in (st.get("prices") or {}).values():
+            day = _api_day(entry or {})
+            if day:
+                days[day] += 1
+    if not days:
+        raise RuntimeError("the price API returned no price dates")
+    day = max(days, key=lambda d: (days[d], d))
+
+    rows, positions = [], {}
+    for st in stations:
+        company = clean((st.get("company") or {}).get("name") or st.get("gas_station_name"))
+        muni, addr = clean(st.get("municipality")), clean(st.get("address"))
+        if not company or not addr:
+            continue
+        prices = st.get("prices") or {}
+        for key, fuel in API_FUELS.items():
+            entry = prices.get(key)
+            if not isinstance(entry, dict):
+                continue
+            sent = _api_day(entry)
+            try:
+                price = float(entry.get("price"))
+                if not (MIN_PRICE <= price <= MAX_PRICE) or sent is None or sent < day:
+                    price = None
+            except (TypeError, ValueError):
+                price = None
+            rows.append((day, company, muni, addr, fuel, price))
+        try:
+            lat, lon = float(st["latitude"]), float(st["longitude"])
+            if 53.8 <= lat <= 56.5 and 20.9 <= lon <= 26.9:        # inside Lithuania
+                positions[addr] = [round(lat, 5), round(lon, 5)]
+        except (KeyError, TypeError, ValueError):
+            pass
+    return rows, positions
+
+
+# ---------- Getting the Excel file (fallback) ----------
 
 def download(url, dest):
     jar = http.cookiejar.CookieJar()
@@ -311,8 +393,16 @@ def main(argv=None):
     xlsx = argv[1] if len(argv) > 1 else None
     out = argv[2] if len(argv) > 2 else DEFAULT_OUT
     tmp_file = None
+    positions = {}
     try:
+        rows = None
         if xlsx is None:
+            try:
+                log("Getting the latest prices from %s ..." % API_URL)
+                rows, positions = parse_api(fetch_api())
+            except Exception as e:
+                log("Price API failed: %s. Trying the Excel file instead." % e)
+        if rows is None and xlsx is None:
             tmp_file = os.path.join(tempfile.gettempdir(), "lea-fuel-prices.xlsx")
             try:
                 log("Downloading the LEA price file...")
@@ -328,17 +418,23 @@ def main(argv=None):
                     log("Download the Excel file by hand from %s, save it as DK-<year>.xlsx next to this script "
                         "and run it again." % LEA_PAGE)
                     return 1
-        log("Reading %s ..." % xlsx)
-        data = build(parse(xlsx))
+        if rows is None:
+            log("Reading %s ..." % xlsx)
+            rows = parse(xlsx)
+        data = build(rows)
         data["history"] = merge_history(data["history"], read_history(out), data["date"])
+        for st in data["stations"]:
+            if st["a"] in positions:
+                st["g"] = positions[st["a"]]
+        unplaced = [st for st in data["stations"] if "g" not in st]   # only these need the address lookup
         cache = geocode_stations.load_cache(COORDS_FILE)
-        if not no_geocode:
-            result = geocode_stations.update_cache(data["stations"], cache, dt.date.today(),
+        if not no_geocode and unplaced:
+            result = geocode_stations.update_cache(unplaced, cache, dt.date.today(),
                                                    geocode_stations.http_get,
                                                    save=lambda: geocode_stations.save_cache(COORDS_FILE, cache))
             note = " Stopped early (%s)." % result["stopped"] if result["stopped"] else ""
             log("Positions: %(found)d found, %(looked_up)d looked up, %(skipped)d skipped." % result + note)
-        geocode_stations.apply_positions(data["stations"], cache)
+        geocode_stations.apply_positions(unplaced, cache)
         write_js(data, out)
         n = data["national"]
         log("Wrote %s" % out)

@@ -8,24 +8,28 @@ jobs:
   diag:
     runs-on: ubuntu-latest
     steps:
-      - run: |
-          A=https://api-degalukainos.ena.lt/api/v1
-          for t in 1 2 3 4 5 6 7 8 9 10; do
-            c=$(curl -sS -A "Mozilla/5.0" -H "Accept: application/json" -H "Origin: https://degalukainos.ena.lt" -H "Referer: https://degalukainos.ena.lt/" -D /tmp/h "$A/public/prices/latest" -o /tmp/p.json -w "%{http_code}")
-            echo "try $t code=$c"; [ "$c" = 200 ] && break; grep -i "retry-after\|ratelimit" /tmp/h; sleep $((t*5))
-          done; cat /tmp/h
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          before=$(grep -o '"date":"[0-9-]*"' prices.js | head -1 | cut -d'"' -f4)
+          python3 update_prices.py
+          after=$(grep -o '"date":"[0-9-]*"' prices.js | head -1 | cut -d'"' -f4)
+          echo "before=$before after=$after"
+          strip() { sed 's/"generated":"[^"]*",//' "$@"; }
+          if [[ "$after" > "$before" ]] || { [[ "$after" == "$before" ]] && { ! git diff --quiet -- station-coords.json || ! cmp -s <(git show HEAD:prices.js | strip) <(strip prices.js); }; }; then echo KEEP; else echo DISCARD; fi
           python3 - <<'PY'
-          import json, collections
-          rows = json.load(open('/tmp/p.json'))['data']
-          d = collections.Counter(); h = collections.Counter(); none = collections.Counter()
-          for r in rows:
-              for f, v in (r.get('prices') or {}).items():
-                  t = (v or {}).get('submitted_at') or 'NONE'
-                  d[(f, t[:10])] += 1; h[t[11:13]] += 1
-                  if (v or {}).get('price') is None: none[(f, t[:10])] += 1
-          for k in sorted(d): print(k, d[k], 'none=%d' % none[k])
-          print(sorted(h.items()))
-          print(sum(1 for r in rows if not r.get('latitude')), 'without coords')
-          print(collections.Counter(type(r['prices']).__name__ for r in rows))
-          print([r for r in rows if not r.get('prices')][:2])
+          import json, subprocess
+          def load(t): return json.loads(t[t.index('{'):t.rindex('}')+1])
+          new = load(open('prices.js').read()); old = load(subprocess.check_output(['git','show','HEAD:prices.js']).decode())
+          print('stations', len(old['stations']), '->', len(new['stations']), 'with g:', sum('g' in s for s in new['stations']))
+          print('national', new['national'])
+          print('networks old', [(n['name'], n['stations']) for n in old['networks']][:8])
+          print('networks new', [(n['name'], n['stations']) for n in new['networks']][:8])
+          print('history tail', new['history'][-3:], len(new['history']), len(old['history']))
+          oa = {s['a'] for s in old['stations']}; na = {s['a'] for s in new['stations']}
+          print('addr only old', len(oa-na), list(oa-na)[:5]); print('addr only new', len(na-oa), list(na-oa)[:5])
+          oc = {s['c'] for s in old['stations']}; nc = {s['c'] for s in new['stations']}
+          print('companies only old', sorted(oc-nc)[:15]); print('companies only new', sorted(nc-oc)[:15])
+          print(new['stations'][:2])
           PY
+          git diff --stat
