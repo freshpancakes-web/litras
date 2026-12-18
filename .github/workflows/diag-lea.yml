@@ -10,12 +10,11 @@ jobs:
     steps:
       - run: |
           B=https://degalukainos.ena.lt
-          curl -sSL -A "Mozilla/5.0" $B/ -o /tmp/index.html -w "code=%{http_code}\n"
-          head -c 3000 /tmp/index.html; echo
-          for s in $(grep -oE '(src|href)="[^"]+\.(js|json)[^"]*"' /tmp/index.html | cut -d'"' -f2); do
-            case $s in http*) u=$s;; /*) u=$B$s;; *) u=$B/$s;; esac
-            echo "=== $u"
-            curl -sSL -A "Mozilla/5.0" "$u" -o /tmp/s.js
-            grep -oE '.{0,120}(xlsx|XLSX|excel|Excel|/api/|fetch\(|\.csv|download|export)[^"]{0,160}' /tmp/s.js | head -40 || true
-            grep -oE '"(https?:)?//[^"]+"|"/api[^"]*"' /tmp/s.js | sort -u | head -40 || true
+          curl -sSL -A "Mozilla/5.0" $B/assets/index-BpmvniJ1.js -o /tmp/i.js
+          grep -oE '"assets/[^"]+\.js"' /tmp/i.js | sort -u
+          for f in $(grep -oE '"assets/[^"]+\.js"' /tmp/i.js | tr -d '"' | sort -u); do
+            echo "=== $f"
+            curl -sSL -A "Mozilla/5.0" "$B/$f" -o /tmp/c.js; wc -c /tmp/c.js
+            grep -oE '.{0,200}(fetch\(|axios|/api|\.json|endpoint|baseURL|writeFile|json_to_sheet|xlsx)[^;]{0,250}' /tmp/c.js | head -40 || true
+            grep -oE '["`'"'"'](https?:)?//[^"`'"'"']+["`'"'"']|["`'"'"']/[a-zA-Z_][^"`'"'"' ]{2,80}["`'"'"']' /tmp/c.js | sort -u | head -60 || true
           done
