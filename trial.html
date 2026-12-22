@@ -1209,14 +1209,16 @@ function mapStyle() {
         layout: { "symbol-placement": "line", "text-field": ["coalesce", ["get", "name:latin"], ["get", "name"]], "text-font": FONT, "text-size": 12 },
         paint: { "text-color": c.town, "text-halo-color": c.land, "text-halo-width": 1.6 } },
       { id: "road-number", type: "symbol", source: "osm", "source-layer": "transportation_name", minzoom: 8, maxzoom: 14, filter: ["all", cls("motorway", "trunk", "primary"), ["has", "ref"]],
-        layout: { "symbol-placement": "line", "symbol-spacing": 420, "text-rotation-alignment": "viewport", "text-field": ["get", "ref"], "text-font": FONT, "text-size": 11, "text-padding": 20 },
+        layout: { "symbol-placement": "line", "symbol-spacing": 420, "text-rotation-alignment": "viewport", "text-field": ["slice", ["get", "ref"], 0, ["case", ["in", ";", ["get", "ref"]], ["index-of", ";", ["get", "ref"]], 9]], "text-font": FONT, "text-size": 11, "text-padding": 20 },
         paint: { "text-color": c.town, "text-halo-color": c.land, "text-halo-width": 2 } },
       place("village", "village", 10.5, [10, 12, 14, 15], FONT, c.town),
       place("town", "town", 7, [7, 12, 12, 17], FONT, c.town),
       place("city", "city", 5, [5, 13, 10, 18, 13, 22], FONT_BOLD, c.ink),
       { id: "me-area", type: "circle", source: "me", paint: { "circle-radius": 28, "circle-color": c.accent, "circle-opacity": .16 } },
       { id: "me", type: "circle", source: "me", paint: { "circle-radius": 8, "circle-color": c.accent, "circle-stroke-color": c.float, "circle-stroke-width": 3.5 } },
-      // invisible text that keeps town names off the dot
+      // invisible text that keeps town names off the route and the dot
+      { id: "route-space", type: "symbol", source: "route", layout: { "symbol-placement": "line", "symbol-spacing": 10, "text-field": "o", "text-font": FONT, "text-size": 9,
+        "text-padding": 1, "text-allow-overlap": true, "text-rotation-alignment": "viewport" }, paint: { "text-opacity": 0 } },
       { id: "me-space", type: "symbol", source: "me", layout: { "text-field": "mm", "text-font": FONT, "text-size": 22 }, paint: { "text-opacity": 0 } },
       { id: "ends", type: "circle", source: "ends", paint: { "circle-radius": ["case", ["get", "via"], 4.5, 7.5], "circle-color": c.float, "circle-stroke-color": c.accent, "circle-stroke-width": ["case", ["get", "via"], 3, 5] } },
       { id: "end-names", type: "symbol", source: "ends", filter: ["!", ["get", "via"]],
