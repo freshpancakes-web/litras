@@ -29,6 +29,7 @@ Once opened online, the page opens offline too. Offline, the calculator, your ca
 | File | Purpose |
 |---|---|
 | `fuel-calculator.html` | The whole app. It also works when opened straight from the file. |
+| `trial.html` | A trial of the new design, next to the live app: the same features with a full-screen map (MapLibre, OpenFreeMap tiles). It shares its saved trips and cars with `fuel-calculator.html`. It can't be installed and isn't linked from the app. |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Make the page installable and let it open offline. `sw.js` never caches `config.js` (it passes it through with a time limit); change `CACHE_NAME` in it to replace the cached copy in a release. |
 | `route-stations.js`, `drive-split.js` | Route maths: stations along the route, and the city/mixed/highway split from road speeds (below 60 km/h city, above 85 km/h highway). |
 | `prices.js` | Station prices, written by `update_prices.py`. Don't edit it by hand. |
@@ -59,4 +60,4 @@ python3 -m venv .venv
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-To use the Chrome you already have instead of downloading Chromium, skip the `playwright install` line and set `FC_BROWSER_CHANNEL=chrome` before the last command. The same tests run on GitHub for every pull request and push to `main`.
+`tests/test_trial.py` covers the trial page. To use the Chrome you already have instead of downloading Chromium, skip the `playwright install` line and set `FC_BROWSER_CHANNEL=chrome` before the last command. The same tests run on GitHub for every pull request and push to `main`.
