@@ -1841,29 +1841,36 @@ function placePicked() {
 
 /* ----- Routing ----- */
 
+// With a saved OpenRouteService key that service goes first. If it fails for any reason, the free server still answers.
 async function fetchRoute(points) {
   const orsKey = store.get("fc.orsKey");
   if (orsKey) {
-    const res = await fetchWithTimeout("https://api.openrouteservice.org/v2/directions/driving-car/geojson", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": orsKey },
-      body: JSON.stringify({ coordinates: points.map((p) => [p.lng, p.lat]) })
-    }, 15000, "The routing server");
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const err = data.error;
-      throw new Error((err && (err.message || (typeof err === "string" ? err : ""))) || ("OpenRouteService error (HTTP " + res.status + ")."));
-    }
-    const f = data.features && data.features[0];
-    if (!f) throw new Error("No driving route found.");
-    return {
-      meters: f.properties.summary.distance, seconds: f.properties.summary.duration, coords: f.geometry.coordinates,
-      legs: (f.properties.segments || []).map((s) => ({ meters: s.distance, seconds: s.duration,
-        split: DriveSplit.classify(s.steps && s.steps.length
-          ? s.steps.map((st) => ({ meters: st.distance, seconds: st.duration }))
-          : [{ meters: s.distance, seconds: s.duration }]) }))
-    };
+    try { return await orsRoute(points, orsKey); } catch (e) { return Object.assign(await osrmRoute(points), { keyFailed: true }); }
   }
+  return osrmRoute(points);
+}
+async function orsRoute(points, orsKey) {
+  const res = await fetchWithTimeout("https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": orsKey },
+    body: JSON.stringify({ coordinates: points.map((p) => [p.lng, p.lat]) })
+  }, 8000, "The routing server");
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = data.error;
+    throw new Error((err && (err.message || (typeof err === "string" ? err : ""))) || ("OpenRouteService error (HTTP " + res.status + ")."));
+  }
+  const f = data.features && data.features[0];
+  if (!f) throw new Error("No driving route found.");
+  return {
+    meters: f.properties.summary.distance, seconds: f.properties.summary.duration, coords: f.geometry.coordinates,
+    legs: (f.properties.segments || []).map((s) => ({ meters: s.distance, seconds: s.duration,
+      split: DriveSplit.classify(s.steps && s.steps.length
+        ? s.steps.map((st) => ({ meters: st.distance, seconds: st.duration }))
+        : [{ meters: s.distance, seconds: s.duration }]) }))
+  };
+}
+async function osrmRoute(points) {
   const url = "https://router.project-osrm.org/route/v1/driving/" + points.map((p) => p.lng + "," + p.lat).join(";") +
     "?overview=full&geometries=geojson&annotations=distance,duration";
   const res = await fetchWithTimeout(url, null, 15000, "The routing server");
@@ -1913,7 +1920,8 @@ async function calculateRoute() {
     stops.filter((s) => !s.place).forEach(removeStop);
     trip = { points, seconds: r.seconds, typed: false };
     $("distance").value = (r.meters / 1000).toFixed(1);
-    $("distHint").textContent = "The distance comes from the route. You can change it.";
+    $("distHint").textContent = "The distance comes from the route. You can change it." +
+      (r.keyFailed ? " Your OpenRouteService key did not work, so the free server found this route." : "");
     lastRoute = r.legs.length === points.length - 1 ? { legs: r.legs, names: points.map((p) => shortName(p.label)) } : null;
     routeCoords = r.coords.map((c) => [c[1], c[0]]);
     routeMessage("");

@@ -135,6 +135,7 @@ class Base(unittest.TestCase):
         self.reverse_requests = []
         self.nominatim_requests = []
         self.osrm_requests = []
+        self.ors_requests = []
         self.addCleanup(self.close_contexts)
 
     def close_contexts(self):
@@ -171,7 +172,12 @@ class Base(unittest.TestCase):
         self._json(route, self.routes["osrm"])
 
     def _ors(self, route):
-        self._json(route, self.routes["ors"] or {"error": "no mock"}, 200 if self.routes["ors"] else 500)
+        if route.request.method != "OPTIONS":
+            self.ors_requests.append(route.request.url)
+        if self.routes["ors"] is None:
+            route.abort()   # what a page sees when the service is gone or refuses it
+        else:
+            self._json(route, *self.routes["ors"])
 
     def _nominatim(self, route):
         self.nominatim_requests.append(route.request.url)
@@ -207,7 +213,7 @@ class Base(unittest.TestCase):
         ctx.route(re.compile(r"/prices\.js(\?.*)?$"), lambda r: self._prices(r, prices))
         ctx.route(re.compile(r"^https://photon\.komoot\.io/"), self._photon)
         ctx.route(re.compile(r"^https://router\.project-osrm\.org/"), self._osrm)
-        ctx.route(re.compile(r"^https://api\.openrouteservice\.org/"), self._ors)
+        ctx.route(re.compile(r"^https://(api\.heigit\.org|api\.openrouteservice\.org)/"), self._ors)
         ctx.route(re.compile(r"^https://nominatim\.openstreetmap\.org/"), self._nominatim)
         ctx.route(re.compile(r"^https://tiles\.openfreemap\.org/"), lambda r: self._map(r, tiles))
         folder = os.environ.get("FC_MAPLIBRE_DIR")
@@ -610,6 +616,26 @@ class AppTest(Base):
         page.wait_for_function("!document.getAnimations().some(a => a.effect.pseudoElement)")
         page.click("#themeBtn")
         page.wait_for_function("document.documentElement.dataset.theme === 'light'")
+
+    # ----- a saved OpenRouteService key -----
+
+    ORS_URL = "https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson"
+
+    def test_own_key_uses_its_service(self):
+        self.routes["ors"] = ({"features": [{"geometry": {"coordinates": [[23.9, 54.9], [25.3, 54.9]]}, "properties": {
+            "summary": {"distance": 95000, "duration": 4200}, "segments": [{"distance": 95000, "duration": 4200, "steps": []}]}}]}, 200)
+        self.route_with(storage={"fc.orsKey": "test"})
+        self.assertEqual(self.value("distance"), "95.0")
+        self.assertEqual((self.ors_requests, self.osrm_requests), ([self.ORS_URL], []))
+        self.assertNotIn("key", self.text("distHint"))
+
+    def test_own_key_that_fails_falls_back_to_the_free_server(self):
+        for reply in (None, ({"error": "Access to this API has been disallowed"}, 403)):
+            with self.subTest(reply=reply):
+                self.routes["ors"] = reply
+                self.route_with(storage={"fc.orsKey": "test"})
+                self.assertEqual(self.value("distance"), "90.0")
+                self.assertIn("Your OpenRouteService key did not work", self.text("distHint"))
 
     def test_credits(self):
         self.open()
