@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Litras: trip fuel calculator</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<meta name="theme-color" content="#f5f6f7">
+<meta name="theme-color" content="#f7f2ed">
 <script>
 // Set the theme before the page paints: saved choice (fc.theme) first, then the system setting.
 (function () {
@@ -19,568 +19,499 @@
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js" integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF" crossorigin="anonymous"></script>
 <style>
-/* Layout: inputs on the left (trip, car, fuel price, consumption), results and map in a sticky column on the right.
-   Under 900px it becomes one column in the order trip → results → map → car → price → consumption,
-   with a small cost bar pinned to the bottom until the results scroll into view. */
-:root {
-  --bg: #f5f6f7;
-  --surface: #ffffff;
-  --ink: #15181c;
-  --muted: #59616b;
-  --line: #dde1e5;
-  --line-strong: #b9c0c8;
-  --accent: #1c4fa1;
-  --accent-ink: #ffffff;
-  --accent-soft: #e9eef8;
-  --danger: #b42318;
-  --ok: #17733f;
-  --shadow: 0 8px 24px rgba(21, 24, 28, .12);
-  --font: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+/* Layout: the map fills the screen. On a phone a sheet slides over it from the bottom and stops at three heights;
+   from 900px (or a phone on its side) the sheet is a panel on the left. One view shows in the sheet at a time. */
+:root {   /* light: rose and espresso */
+  --ink: #33190f; --muted: #735a51; --sheet: #fffaf8; --float: #ffffff; --grab: #dcc8c2; --field: #f8ebe8; --track: #f2dcd9;
+  --accent: #6e3526; --fill: #f2b3ba; --on-fill: #33190f; --on-fill-2: #4d2a20; --btn: #4b2418; --btn-ink: #ffffff;
+  --tint: #fbe3e3; --line: #ecdcd7; --danger: #a3231b; --ok: #2c6a3c; --shade: rgba(51, 25, 15, .17); --land: #f7f2ed;
+  --font: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --top-h: 48px; --sheet-h: 0px;
+  --ease: cubic-bezier(.2, .8, .3, 1); --spring: cubic-bezier(.3, 1.25, .5, 1);   /* --spring goes a little past its end */
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0f1215; --surface: #161a1f; --ink: #e7eaee; --muted: #9ba4ae; --line: #272d34; --line-strong: #444c56;
-    --accent: #8db3f5; --accent-ink: #0c1a30; --accent-soft: #1a2536; --danger: #ff8f85; --ok: #6fd39a;
-    --shadow: 0 8px 24px rgba(0, 0, 0, .5);
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #0f1215; --surface: #161a1f; --ink: #e7eaee; --muted: #9ba4ae; --line: #272d34; --line-strong: #444c56;
-  --accent: #8db3f5; --accent-ink: #0c1a30; --accent-soft: #1a2536; --danger: #ff8f85; --ok: #6fd39a;
-  --shadow: 0 8px 24px rgba(0, 0, 0, .5);
+:root[data-theme="dark"] {   /* dark: black and lime */
+  --ink: #f5f7f0; --muted: #a8ada1; --sheet: #161715; --float: #2a2c28; --grab: #565a51; --field: #262824; --track: #343730;
+  --accent: #c4f14d; --fill: #c4f14d; --on-fill: #12140c; --on-fill-2: #272c18; --btn: #12140c; --btn-ink: #f5f7f0;
+  --tint: #2c3320; --line: #33362f; --danger: #ff9d8f; --ok: #c4f14d; --shade: rgba(0, 0, 0, .5); --land: #0e0f0e;
   color-scheme: dark;
 }
-
 * { box-sizing: border-box; }
-html, body { margin: 0; }
-body {
-  background: var(--bg); color: var(--ink);
-  font: 400 15px/1.5 var(--font);
-  font-feature-settings: "tnum" 1;
-  -webkit-font-smoothing: antialiased;
-  padding: 0 max(16px, env(safe-area-inset-right, 0px)) 56px max(16px, env(safe-area-inset-left, 0px));
-}
-.wrap { max-width: 1200px; margin: 0 auto; }
-
-header {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 28px 0 24px; border-bottom: 1px solid var(--line); margin-bottom: 8px;
-}
-.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.brand img { flex: none; display: block; }
-h1 { font-size: 20px; font-weight: 600; letter-spacing: -.01em; line-height: 1.2; margin: 0; }
-.sub { display: block; color: var(--muted); font-size: 14px; margin-top: 2px; }
-
-
-.theme {
-  display: inline-flex; align-items: center; gap: 8px; flex: none;
-  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
-  border-radius: 999px; padding: 6px 12px 6px 8px; font-size: 13px; font-weight: 500;
-}
-.theme svg { width: 18px; height: 18px; }
-.theme .moon, :root[data-theme="dark"] .theme .sun { display: none; }
-:root[data-theme="dark"] .theme .moon { display: block; }
-
-/* Grid */
-.app { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); column-gap: 56px; align-items: start; }
-.app > .sec { grid-column: 1; }
-.app > .side { grid-column: 2; grid-row: 1 / span 4; position: sticky; top: 16px; padding-top: 24px; display: flex; flex-direction: column; gap: 16px; }
-@media (max-width: 900px) {
-  .app { grid-template-columns: minmax(0, 1fr); }
-  .app > .side { grid-column: 1; grid-row: auto; position: static; padding-top: 8px; }
-}
-
-.sec { padding: 28px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.sec:first-child { border-top: 0; }
-h2 { font-size: 17px; font-weight: 600; letter-spacing: -.005em; line-height: 1.3; margin: 0; }
-.sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-
-/* Form controls */
-label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500; color: var(--muted); min-width: 0; }
-input, select, button, textarea { font: inherit; color: var(--ink); }
-input[type=text], input[type=number], input[type=password], select {
-  height: 42px; padding: 0 12px; width: 100%; min-width: 0;
-  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px;
-  font-size: 15px; font-weight: 400; color: var(--ink);
-}
-input[readonly] { background: transparent; border-style: dashed; color: var(--muted); }
-input::placeholder { color: var(--muted); opacity: .8; }
-select { appearance: none; -webkit-appearance: none; padding-right: 34px;
-  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-  background-position: calc(100% - 17px) 18px, calc(100% - 12px) 18px; background-size: 5px 5px; background-repeat: no-repeat; }
-select:disabled { opacity: .6; }
-input:hover, select:hover { border-color: var(--muted); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-input:focus-visible, select:focus-visible { outline-offset: 1px; border-color: var(--accent); }
-
-.row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-@media (max-width: 420px) { .row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .row > :last-child:nth-child(odd) { grid-column: 1 / -1; } }
-
-button { cursor: pointer; border-radius: 8px; padding: 0 16px; height: 42px; border: 1px solid var(--line-strong); background: var(--surface); font-size: 14px; font-weight: 500; }
-button:hover { border-color: var(--muted); }
-button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-button.primary:hover { filter: brightness(1.08); }
-button.quiet { border-color: transparent; background: transparent; color: var(--accent); padding: 0 4px; height: auto; }
-button.quiet:hover { text-decoration: underline; text-underline-offset: 3px; }
-button:disabled { opacity: .55; cursor: progress; }
-button.quiet:disabled { cursor: not-allowed; text-decoration: none; }
-
-/* Segmented controls (radio groups "cycle" and "basis") */
-.seg { display: grid; grid-template-columns: repeat(3, 1fr); padding: 3px; gap: 3px; border: 1px solid var(--line-strong); border-radius: 10px; }
-.seg2 { grid-template-columns: repeat(2, 1fr); }
-.seg4 { grid-template-columns: repeat(4, 1fr); }
-.seg label { display: block; color: var(--ink); font-size: 14px; position: relative; }
-.seg input { position: absolute; opacity: 0; pointer-events: none; }
-.seg span { display: block; text-align: center; padding: 8px 4px; border-radius: 7px; cursor: pointer; color: var(--muted); }
-.seg span:hover { color: var(--ink); }
-.seg input:checked + span { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 0; }
-.field-label { font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: -8px; }
-
-.check { flex-direction: row; align-items: center; gap: 10px; color: var(--ink); font-size: 14px; font-weight: 400; }
-.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
-.hint { font-size: 13px; color: var(--muted); line-height: 1.45; }
-.msg { font-size: 14px; min-height: 20px; color: var(--muted); }
-.msg.err { color: var(--danger); }
-.msg.ok { color: var(--ok); }
-.actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-
-.pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--muted); white-space: nowrap; }
-.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .7; }
-.pill.live { color: var(--ok); border-color: currentColor; }
-
-details { border-top: 1px solid var(--line); padding-top: 12px; }
-details summary { cursor: pointer; color: var(--ink); font-size: 14px; font-weight: 500; list-style: none; display: flex; align-items: center; gap: 8px; width: fit-content; border-radius: 4px; }
-details summary::-webkit-details-marker { display: none; }
-details summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); margin-right: 2px; }
-details[open] summary::before { transform: rotate(45deg) translate(-1px, -1px); }
-details[open] summary { margin-bottom: 14px; }
-.stack { display: flex; flex-direction: column; gap: 12px; }
-.carform { border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
-.carform[hidden] { display: none; }
-.carform h3 { font-size: 15px; font-weight: 600; margin: 0; }
-.carform .danger { margin-left: auto; }
-
-/* Trip: stops and legs */
-.route { display: flex; flex-direction: column; gap: 12px; }
-button.loc-btn { position: absolute; top: -1px; right: 0; z-index: 1; font-size: 13px; }
-#locMsg[hidden], #muniNote[hidden] { display: none; }
-.stoprow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
-.stoprow .x { width: 42px; padding: 0; font-size: 20px; line-height: 1; color: var(--muted); }
-.stoprow .x:hover { color: var(--danger); border-color: var(--danger); }
-#stops:empty { display: none; }
-.legs { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-.legs[hidden] { display: none; }
-.legs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
-.legs .nm { min-width: 0; overflow-wrap: anywhere; }
-.legs .nums { font-size: 13px; color: var(--muted); text-align: right; white-space: nowrap; }
-.legs .note { display: block; color: var(--muted); font-size: 13px; }
-@media (max-width: 480px) { .legs li { grid-template-columns: minmax(0, 1fr); } .legs .nums { text-align: left; white-space: normal; } }
-
-/* Commute: trips per week, save form, saved trips */
-.tripopts { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
-.perweek { flex-direction: row; align-items: center; gap: 10px; color: var(--ink); font-size: 14px; font-weight: 400; }
-.perweek input { width: 84px; }
-.savebox { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: end; }
-.savebox[hidden] { display: none; }
-@media (max-width: 420px) { .savebox { grid-template-columns: 1fr 1fr; } .savebox label { grid-column: 1 / -1; } }
-.saved[hidden] { display: none; }
-.saved { display: flex; flex-direction: column; gap: 8px; }
-.trips { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-.trips li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: center; border-bottom: 1px solid var(--line); }
-.trips .open { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; width: 100%; height: auto; text-align: left; padding: 10px 8px; border: 0; border-radius: 6px; background: transparent; font-weight: 400; }
-.trips .open:hover { background: var(--accent-soft); }
-.trips .nm { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
-.trips .meta { grid-column: 1; font-size: 13px; color: var(--muted); }
-.trips .cost { grid-column: 2; grid-row: 1 / span 2; text-align: right; font-size: 13px; color: var(--muted); white-space: nowrap; }
-.trips .cost b { display: block; font-size: 15px; font-weight: 600; color: var(--ink); }
-.trips .x { width: 36px; height: 36px; padding: 0; border-color: transparent; background: transparent; font-size: 18px; color: var(--muted); }
-.trips .x:hover { color: var(--danger); border-color: var(--danger); }
-
-/* Results */
-.results { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 20px; }
-.hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; }
-.hero .k { font-size: 13px; font-weight: 500; color: var(--muted); }
-.hero .v { font-weight: 300; letter-spacing: -.035em; line-height: 1; white-space: nowrap; }
-.hero .cost .v { font-size: clamp(48px, 9vw, 72px); color: var(--ink); }
-.hero .fuel .v { font-size: clamp(30px, 5vw, 40px); color: var(--muted); }
-.hero .fuel { text-align: right; }
-.hero .u { font-size: .36em; font-weight: 500; letter-spacing: 0; margin-left: 6px; color: var(--muted); }
-.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); }
-.stats > div { padding: 14px 12px 0; border-left: 1px solid var(--line); min-width: 0; }
-.stats > div:first-child { border-left: 0; padding-left: 0; }
-.stats .k { font-size: 12px; color: var(--muted); }
-.stats .v { font-size: 17px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.week { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); }
-.week[hidden] { display: none; }
-.week > div { padding: 14px 12px 0; border-left: 1px solid var(--line); min-width: 0; }
-.week > div:first-child { border-left: 0; padding-left: 0; }
-.week .k { font-size: 12px; color: var(--muted); }
-.week .v { font-size: 22px; font-weight: 500; letter-spacing: -.01em; white-space: nowrap; }
-.gauge { position: relative; height: 8px; border-radius: 4px; background: var(--accent-soft); overflow: hidden; }
-.gauge i { display: block; height: 100%; background: var(--accent); width: 0; border-radius: 4px; }
-.gauge-l { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 8px; }
-@media (max-width: 420px) {
-  .results { padding: 20px 16px; }
-  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .stats > div:nth-child(3) { grid-column: 1 / -1; border-left: 0; padding-left: 0; border-top: 1px solid var(--line); margin-top: 14px; }
-  .hero .fuel { text-align: left; }
-}
-
-/* Stations on your route */
-.rs[hidden], .rs-rec[hidden], .rs-empty[hidden], #rsShowAll[hidden], #rsNote[hidden] { display: none; }
-.rs { gap: 16px; }
-.rs-toggle { display: inline-flex; align-items: center; gap: 6px; height: auto; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
-.rs-toggle svg { width: 18px; height: 18px; flex: none; color: var(--muted); transition: transform .15s; }
-.rs-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
-.rs-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
-.rs.collapsed .rs-body:not(#rsSummary) { display: none !important; }
-.rs.collapsed { gap: 4px; }
-.rs-rec { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px 16px; border: 1px solid var(--accent); border-radius: 10px; background: var(--accent-soft); }
-.rs-rec p { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
-#rsMsg:empty { display: none; }
-.rs-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 14px; color: var(--muted); }
-.rs-list { list-style: none; margin: 0; padding: 0; }
-.rs-list li + li { border-top: 1px solid var(--line); }
-.rs-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; width: 100%; height: auto; text-align: left; padding: 10px 8px; font-weight: 400; border: 0; border-radius: 6px; background: transparent; }
-.rs-row:hover { background: var(--accent-soft); }
-.rs-row.rec { box-shadow: inset 3px 0 0 var(--accent); }
-.rs-row .p { font-size: 15px; font-weight: 600; color: var(--accent); }
-.rs-row small { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-.rs-row span { min-width: 0; overflow-wrap: anywhere; }
-
-/* Station list */
-.stlist { list-style: none; margin: 0; padding: 0; }
-.stlist li + li { border-top: 1px solid var(--line); }
-.stlist button { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; width: 100%; height: auto; text-align: left; padding: 10px 8px; font-weight: 400; border: 0; border-radius: 6px; background: transparent; }
-.stlist button:hover { background: var(--accent-soft); }
-.stlist .p { font-size: 15px; font-weight: 600; color: var(--accent); }
-.stlist small { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-.price-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
-.trend { display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
-.trend[hidden] { display: none; }
-.trend-range { max-width: 210px; }
-.trend-range span { padding: 4px; font-size: 13px; }
-.trend-plot { position: relative; }
-#trendChart { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; cursor: crosshair; border-radius: 4px; }
-.trend-area { fill: var(--accent-soft); }
-.trend-grid { stroke: var(--line); stroke-width: 1; }
-.trend-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.trend-dot, .trend-marker { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
-.trend-cursor { fill: var(--muted); }
-.trend-xtick, .trend-ytick { fill: var(--muted); font-size: 11px; }
-.trend-tip { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 5; pointer-events: none; white-space: nowrap; padding: 6px 10px; font-size: 12px; line-height: 1.4; color: var(--muted); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow); }
-.trend-tip[hidden] { display: none; }
-.trend-tip b { display: block; color: var(--ink); font-size: 13px; font-weight: 600; }
-#price { font-size: 20px; font-weight: 500; height: 48px; }
-.price-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding-bottom: 4px; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { background: var(--land); color: var(--ink); font: 400 16px/1.4 var(--font); -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; padding: 0; text-align: left; }
+button:disabled { opacity: .55; cursor: default; }
+a { color: inherit; }
+svg.i { width: 22px; height: 22px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+h1:focus, h2:focus { outline: none; }
 
 /* Map */
-.mapbox { position: relative; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); height: clamp(360px, calc(100vh - 380px), 620px); }
-#map { position: absolute; inset: 0; background: var(--bg); }
-.field { position: relative; }
-.sugg { list-style: none; margin: 4px 0 0; padding: 4px; position: absolute; top: 100%; left: 0; right: 0; z-index: 1200; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; max-height: 260px; overflow-y: auto; box-shadow: var(--shadow); }
-.sugg[hidden] { display: none; }
-.sugg button { display: block; width: 100%; height: auto; text-align: left; border: 0; border-radius: 6px; background: transparent; padding: 9px 10px; font-weight: 400; }
-.sugg button:hover, .sugg button.active, .sugg button:focus-visible { background: var(--accent-soft); outline-offset: -2px; }
-.pin { display: flex; align-items: center; justify-content: center; background: var(--accent); color: var(--accent-ink); border: 2px solid var(--surface); border-radius: 50%; font: 600 12px/1 var(--font); box-shadow: 0 1px 5px rgba(0,0,0,.45); }
-.st-pin { display: flex; align-items: center; justify-content: center; border: 2px solid var(--surface); border-radius: 11px; color: var(--accent-ink); font: 600 11px/1 var(--font); box-shadow: 0 1px 4px rgba(0,0,0,.45); background: var(--accent); }
-.st-pin.st-shade-1 { background: color-mix(in srgb, var(--accent) 82%, var(--surface)); }
-/* shade 2 is a pale fill with accent text: 4.5:1 or better in both themes */
-.st-pin.st-shade-2 { background: color-mix(in srgb, var(--accent) 20%, var(--surface)); color: var(--accent); border-color: var(--accent); }
-.st-pin.st-rec { box-shadow: 0 0 0 2px var(--accent), 0 1px 5px rgba(0,0,0,.5); z-index: 1000; }
-.st-pin.active { outline: 3px solid var(--ink); outline-offset: 1px; }
-/* Stations are dots; the price shows on hover, or while the station is selected (tap or click). */
-.st-pin { width: 12px !important; height: 12px !important; margin-left: -6px !important; margin-top: -6px !important; font-size: 0; border-width: 1px; border-radius: 50%; }
-.st-pin.st-rec { width: 14px !important; height: 14px !important; margin-left: -7px !important; margin-top: -7px !important; }
-.st-pin::before { content: ""; position: absolute; inset: -10px; border-radius: 50%; }   /* finger-sized target */
-.st-pin:hover, .st-pin.active { width: 48px !important; height: 22px !important; margin-left: -24px !important; margin-top: -11px !important;
-  font-size: 11px; border-width: 2px; border-radius: 11px; z-index: 2000 !important; }
-.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--surface); color: var(--ink); }
-.leaflet-container a.leaflet-popup-close-button { color: var(--muted); }
-.st-popup b { display: block; }
-.st-popup span { display: block; color: var(--muted); }
-.st-popup .st-add { margin-top: 8px; height: 32px; }
-.rs-row.active { background: var(--accent-soft); }
-.leaflet-container { font: inherit; background: var(--bg); }
-.osm-dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.85) saturate(.6); }
-.leaflet-container .leaflet-control-attribution { background: color-mix(in srgb, var(--surface) 88%, transparent); color: var(--muted); font-size: 11px; }
-.leaflet-container .leaflet-control-attribution a { color: var(--accent); }
-.leaflet-bar a, .leaflet-bar a:hover { background: var(--surface); color: var(--ink); border-bottom-color: var(--line); }
-.leaflet-bar { border: 1px solid var(--line-strong) !important; box-shadow: none !important; }
-.mapnote { position: absolute; left: 12px; right: 12px; bottom: 32px; z-index: 1000; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
-.mapnote[hidden] { display: none; }
-@media (max-width: 900px) { .mapbox { height: 340px; } }
+#map { position: fixed; inset: 0; background: var(--land); font: inherit; }
+.maplibregl-canvas:focus-visible { outline-offset: -3px; }
+.tag { position: absolute; width: 0; height: 0; }
+.tag svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.tag line { stroke: var(--muted); stroke-width: 2; }
+.tag circle { fill: var(--float); stroke: var(--accent); stroke-width: 2.5; }
+.tag button {
+  position: absolute; transform: translate(-50%, -50%); height: 27px; padding: 0 10px; border-radius: 10px; white-space: nowrap;
+  background: var(--float); color: var(--ink); font-size: 15px; font-weight: 650; box-shadow: 0 2px 7px var(--shade);
+}
+.tag button::before { content: ""; position: absolute; inset: -8px; }   /* finger-sized target */
+.tag.best line { stroke: var(--accent); }
+.tag.best circle { stroke-width: 4; }
+.tag.best button { height: 33px; padding: 0 13px; border-radius: 13px; font-size: 18px; background: var(--fill); color: var(--on-fill); }
+.tag.picked button { background: var(--ink); color: var(--sheet); }
 
-/* Phone cost bar, shown until the results card is on screen */
-.minibar { display: none; }
-@media (max-width: 900px) {
-  .minibar {
-    position: fixed; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom, 0px)); z-index: 1500;
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    background: var(--ink); color: var(--bg); border-radius: 12px; padding: 10px 10px 10px 16px; box-shadow: var(--shadow);
-  }
-  .minibar[hidden] { display: none; }
-  .minibar b { font-size: 20px; font-weight: 500; letter-spacing: -.02em; }
-  .minibar span { font-size: 13px; opacity: .75; margin-left: 8px; }
-  .minibar a { color: var(--ink); background: var(--bg); text-decoration: none; font-size: 14px; font-weight: 500; padding: 8px 12px; border-radius: 8px; white-space: nowrap; }
-  body { padding-bottom: 96px; }
+/* Over the map */
+.top { position: fixed; z-index: 3; left: 16px; right: 16px; top: max(14px, env(safe-area-inset-top, 0px)); pointer-events: none; }
+.top > * { pointer-events: auto; }
+.bar { display: flex; justify-content: space-between; pointer-events: none; }
+.bar > * { pointer-events: auto; }
+.word { height: 48px; padding: 0 18px; border-radius: 24px; background: var(--float); color: var(--accent); font-size: 25px; font-weight: 700; letter-spacing: -.03em; line-height: 46px; box-shadow: 0 4px 16px var(--shade); }
+.bar div { display: flex; gap: 10px; }
+.round { flex: none; width: 48px; height: 48px; border-radius: 50%; background: var(--float); display: grid; place-items: center; box-shadow: 0 4px 16px var(--shade); }
+:root[data-theme="light"] .sun, :root[data-theme="dark"] .moon { display: none; }
+.routecard { display: flex; align-items: center; background: var(--float); border-radius: 22px; padding: 6px 8px 6px 4px; box-shadow: 0 6px 22px var(--shade); }
+.routecard .ib { width: 42px; height: 48px; display: grid; place-items: center; color: var(--muted); border-radius: 14px; flex: none; }
+#rcOpen { flex: 1; min-width: 0; padding: 7px 6px 7px 2px; border-radius: 14px; }
+.rc-row { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 12px; align-items: center; font-size: 18px; font-weight: 600; line-height: 1.3; }
+.rc-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 0; }
+.rc-row + .rc-row span { border-top: 1px solid var(--line); }
+.rc-row i { width: 13px; height: 13px; border-radius: 50%; border: 3px solid var(--accent); justify-self: center; }
+.rc-row.via { font-size: 15px; color: var(--muted); }
+.rc-row.via i { width: 8px; height: 8px; border-width: 2px; }
+.rc-row:last-child i { background: var(--accent); }
+.floats { position: fixed; z-index: 1; left: 12px; right: 16px; bottom: calc(var(--sheet-h) + 8px); display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; pointer-events: none; transition: bottom .42s var(--ease); }
+.credit { min-width: 0; }
+.floats > * { pointer-events: auto; }
+.credit { font-size: 11px; line-height: 1.3; color: var(--muted); background: color-mix(in srgb, var(--land) 78%, transparent); border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
+@media (max-width: 379px) { .credit { white-space: normal; } }
+.credit a { text-decoration: none; }
+#locate { color: var(--accent); margin-bottom: 8px; }
+.note { margin-top: 10px; background: var(--float); border-radius: 14px; padding: 10px 14px; font-size: 14px; box-shadow: 0 4px 16px var(--shade); }
+
+/* Sheet */
+.sheet { position: fixed; z-index: 2; left: 0; right: 0; top: 0; background: var(--sheet); border-radius: 30px 30px 0 0; box-shadow: 0 -8px 30px var(--shade); display: flex; flex-direction: column; transition: transform .42s cubic-bezier(.25, 1.12, .4, 1); will-change: transform; }
+.sheet::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 60px; background: var(--sheet); }   /* under the sheet when it springs past the top */
+.covered .top { visibility: hidden; }
+.sheet.drag, .floats.drag { transition: none; }
+.grab { flex: none; height: 30px; width: 100%; display: grid; place-items: center; border-radius: 30px 30px 0 0; touch-action: none; }
+.grab::before { content: ""; width: 40px; height: 5px; border-radius: 3px; background: var(--grab); }
+.grab:focus-visible { outline-offset: -4px; }
+.scroll { flex: 1; min-height: 0; overflow: hidden; overscroll-behavior: contain; padding: 0 24px max(20px, env(safe-area-inset-bottom, 0px)); }
+.sheet.full .scroll { overflow-y: auto; }
+.view > * + * { margin-top: 16px; }
+.vh { display: flex; align-items: center; gap: 6px; margin-left: -12px; }
+.vh .ib { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; flex: none; }
+h2 { font-size: 24px; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; }
+h3 { font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
+.sec { padding-top: 20px; margin-top: 24px !important; border-top: 1px solid var(--line); }
+.sec > * + * { margin-top: 12px; }
+
+/* Rows */
+.where { display: flex; align-items: center; gap: 12px; width: 100%; height: 58px; padding: 0 18px; border-radius: 18px; background: var(--field); font-size: 20px; font-weight: 600; }
+.where svg { width: 24px; height: 24px; stroke-width: 2.4; color: var(--accent); }
+.row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 14px; align-items: center; width: 100%; padding: 9px 0; font-size: 17px; font-weight: 600; border-radius: 14px; }
+.row small { display: block; margin-top: 1px; font-size: 14.5px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.row .ic { width: 44px; height: 44px; border-radius: 14px; background: var(--tint); color: var(--accent); display: grid; place-items: center; }
+.row .ic.on { background: var(--fill); color: var(--on-fill); }
+.row .end { font-size: 19px; text-align: right; white-space: nowrap; }
+.row.plain { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 0; }
+.row.plain .end { display: flex; align-items: center; gap: 6px; }
+.row.plain .end svg { width: 18px; height: 18px; color: var(--muted); }
+.cut { border-top: 1px solid var(--line); padding-top: 7px; margin-top: 8px !important; }
+.st { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 12px; width: 100%; padding: 11px 0; font-weight: 600; border-radius: 10px; }
+.st b { font-size: 17px; font-weight: 650; }
+.st small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
+.st.rec b { color: var(--on-fill); background: var(--fill); border-radius: 9px; padding: 2px 6px; margin: -2px -6px; justify-self: start; align-self: start; }
+li + li > .st { border-top: 1px solid var(--line); border-radius: 0; }
+
+/* Trip */
+.cost { display: flex; align-items: flex-end; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; padding-top: 2px; }
+#rCost { font-size: clamp(46px, calc(33.3vw - 60px), 72px); font-weight: 600; letter-spacing: -.05em; line-height: .86; white-space: nowrap; }
+#rCost.long { font-size: clamp(42px, 13.5vw, 56px); }
+.cost div { text-align: right; margin-left: auto; font-size: 18px; font-weight: 600; line-height: 1.35; }
+.cost small { display: block; font-size: 15.5px; font-weight: 400; color: var(--muted); }
+.gauge { height: 10px; border-radius: 5px; background: var(--track); overflow: hidden; margin-top: 22px !important; }
+.gauge i { display: block; height: 100%; border-radius: 5px; background: var(--accent); width: 0; }
+.gauge-l { display: flex; justify-content: space-between; gap: 12px; margin-top: 7px !important; font-size: 14.5px; color: var(--muted); }
+.chips { display: flex; gap: 8px; }
+.chip { flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 10px; border-radius: 14px; background: var(--field); font-size: 15.5px; font-weight: 600; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; position: relative; line-height: 44px; cursor: pointer; }
+.chip input { position: absolute; opacity: 0; inset: 0; }
+.chip:has(input:checked), .chip[aria-expanded="true"] { background: var(--tint); color: var(--accent); }
+.chip:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+.fill { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 14px 14px 14px 18px; border-radius: 22px; background: var(--fill); color: var(--on-fill); }
+.fill b { display: block; font-size: 18px; font-weight: 650; line-height: 1.25; }
+.fill > span { font-size: 15px; color: var(--on-fill-2); }
+.fill > span b { color: var(--on-fill); margin-bottom: 2px; }
+.fill button { height: 46px; padding: 0 16px; border-radius: 14px; background: var(--btn); color: var(--btn-ink); font-weight: 650; }
+@media (max-width: 379px) { .fill { padding: 12px 12px 12px 15px; } .fill b { font-size: 16.5px; } .fill > span { font-size: 14px; } .fill button { padding: 0 12px; } }
+.fill :focus-visible { outline-color: var(--on-fill); }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.stats div { font-size: 19px; font-weight: 600; }
+.stats small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
+.legs li { padding: 10px 0; border-bottom: 1px solid var(--line); font-weight: 600; }
+.legs small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
+
+/* Forms */
+label.f { display: block; font-size: 14px; font-weight: 500; color: var(--muted); min-width: 0; }
+input:not([type=radio]):not([type=checkbox]), select {
+  display: block; width: 100%; min-width: 0; height: 50px; margin-top: 5px; padding: 0 14px; border: 0; border-radius: 14px; background: var(--field); color: var(--ink); font-size: 17px; font-weight: 500; appearance: none; -webkit-appearance: none;
+}
+input::placeholder { color: var(--muted); opacity: 1; font-weight: 400; }
+input[type=number] { -moz-appearance: textfield; }
+input[type=number]::-webkit-inner-spin-button { display: none; }
+input:focus-visible, select:focus-visible { outline-offset: 0; }
+select { padding-right: 40px; text-overflow: ellipsis; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 21px) 22px, calc(100% - 15px) 22px; background-size: 6px 6px; background-repeat: no-repeat; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pick > * + * { margin-top: 12px; }
+.fuelrow { grid-template-columns: 1.5fr 1fr 1fr !important; }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: end; }
+.btn { height: 50px; padding: 0 20px; border-radius: 16px; background: var(--field); font-weight: 650; text-align: center; }
+.btn.go { background: var(--fill); color: var(--on-fill); }
+.btn.wide { width: 100%; }
+.link { min-height: 40px; color: var(--accent); font-weight: 600; font-size: 15.5px; border-radius: 8px; }
+.link.danger { color: var(--danger); }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.acts .btn { flex: 1; }
+.seg { position: relative; display: flex; padding: 4px; gap: 4px; border-radius: 16px; background: var(--field); }
+.seg label { flex: 1; min-width: 0; position: relative; }
+.seg::before {   /* the thumb: it slides to the chosen option */
+  content: ""; position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 4px - var(--n) * 4px) / var(--n)); border-radius: 12px;
+  background: var(--sheet); box-shadow: 0 1px 4px var(--shade); transform: translateX(calc(var(--i, 0) * (100% + 4px))); transition: transform .32s var(--spring);
+}
+.seg:has(label:nth-child(2)) { --n: 2; }
+.seg:has(label:nth-child(3)) { --n: 3; }
+.seg:has(label:nth-child(4)) { --n: 4; }
+.seg:has(label:nth-child(2) input:checked) { --i: 1; }
+.seg:has(label:nth-child(3) input:checked) { --i: 2; }
+.seg:has(label:nth-child(4) input:checked) { --i: 3; }
+.seg input { position: absolute; opacity: 0; inset: 0; }
+.seg span { display: block; text-align: center; padding: 8px 4px; border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--muted); cursor: pointer; transition: color .2s; }
+.seg input:checked + span { color: var(--ink); }
+:root[data-theme="dark"] .seg::before { background: var(--grab); }
+.seg input:focus-visible + span { outline: 3px solid var(--accent); }
+.hint { font-size: 14px; color: var(--muted); line-height: 1.45; }
+.msg { font-size: 15px; color: var(--muted); }
+.msg:empty { display: none; }
+.msg.err { color: var(--danger); }
+.field { position: relative; }
+.field .link { position: absolute; right: 0; top: -11px; z-index: 1; font-size: 14px; }
+.stoprow { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 6px; align-items: end; margin-bottom: 12px; }
+.stoprow .x { height: 50px; display: grid; place-items: center; color: var(--muted); border-radius: 14px; }
+.sugg { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 6px); padding: 6px; border-radius: 18px; background: var(--float); box-shadow: 0 10px 30px var(--shade); }
+.sugg button { display: block; width: 100%; padding: 12px; border-radius: 12px; font-weight: 500; }
+.sugg button:hover, .sugg button.active { background: var(--tint); }
+.bigprice { position: relative; }
+.bigprice input { height: 66px !important; font-size: 34px !important; font-weight: 600 !important; letter-spacing: -.03em; }
+.bigprice i { position: absolute; right: 18px; bottom: 21px; font-style: normal; font-size: 16px; color: var(--muted); }
+details > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 18px; font-weight: 650; padding: 4px 0; border-radius: 8px; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary svg { color: var(--muted); transition: transform .15s; }
+details[open] > summary svg { transform: rotate(180deg); }
+details > summary + * { margin-top: 10px; }
+
+/* Price trend */
+.trend-plot { position: relative; }
+#trendChart { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; cursor: crosshair; border-radius: 4px; }
+.trend-area { fill: var(--tint); }
+.trend-grid { stroke: var(--line); stroke-width: 1; }
+.trend-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.trend-dot, .trend-marker { fill: var(--accent); stroke: var(--sheet); stroke-width: 2; }
+.trend-cursor { fill: var(--muted); }
+.trend-xtick, .trend-ytick { fill: var(--muted); font-size: 12px; }
+.trend-tip { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 5; pointer-events: none; white-space: nowrap; padding: 7px 12px; font-size: 13px; color: var(--muted); background: var(--float); border-radius: 12px; box-shadow: 0 4px 16px var(--shade); }
+.trend-tip b { display: block; color: var(--ink); font-size: 14px; }
+
+/* Which view shows */
+.view, .routecard { display: none; }
+body[data-view="home"] .view[data-view="home"], body[data-view="search"] .view[data-view="search"], body[data-view="trip"] .view[data-view="trip"],
+body[data-view="station"] .view[data-view="station"], body[data-view="prices"] .view[data-view="prices"], body[data-view="car"] .view[data-view="car"] { display: block; }
+body.trip .bar { display: none; }
+body.trip .routecard { display: flex; }
+
+/* Wide screens: a panel on the left. The script uses the same query (WIDE). */
+@media (min-width: 900px), (orientation: landscape) and (max-height: 520px) {
+  .top { left: 16px; right: auto; width: 408px; top: 16px; }
+  .sheet { left: 16px; right: auto; bottom: auto; width: 408px; top: calc(28px + var(--top-h)); max-height: calc(100dvh - 44px - var(--top-h)); border-radius: 28px; box-shadow: 0 8px 30px var(--shade); transition: none; }
+  .grab, .sheet::after { display: none; }
+  .scroll { overflow-y: auto; padding-top: 24px; padding-bottom: 24px; }
+  .floats { left: 440px; bottom: 8px; }
+}
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 899px) {
+  .top, .sheet { width: 340px; }
+  #rCost, #rCost.long { font-size: 48px; }
+  .chip { font-size: 14px; padding: 0 6px; }
+  .floats { left: 368px; }
 }
 
-.foot { color: var(--muted); font-size: 12px; padding-top: 24px; border-top: 1px solid var(--line); margin-top: 8px; }
-@media (prefers-reduced-motion: no-preference) {
-  .gauge i { transition: width .35s ease; }
-  html { scroll-behavior: smooth; }
+/* Motion. Every movement answers something the person did; the script skips its own when the phone asks for less. */
+@keyframes appear { from { opacity: 0; } }
+@keyframes drop { from { opacity: 0; transform: translateY(-20px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes sheet-in { from { transform: translateY(100vh); } }
+@keyframes open-down { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+@keyframes tag-in { from { opacity: 0; transform: translate(-50%, -50%) scale(.4); } }
+@keyframes tag-out { to { opacity: 0; } }
+@keyframes line-in { from { stroke-dashoffset: 1; } }
+@keyframes road { to { background-position-x: 28px; } }
+.start .sheet { animation: sheet-in .6s var(--ease) backwards; }
+.bar, .routecard { animation: drop .4s var(--ease) backwards; }
+.note, #cycleBox, #saveTrip, #savedActs, #weekBox, #carForm, #mUse { animation: rise .28s var(--ease); }
+.sugg { transform-origin: top; animation: open-down .18s var(--ease); }
+.gauge i { transition: width .7s var(--ease); }
+button, .chip { transition: transform .22s var(--spring), background-color .2s, color .2s; }
+.round:active, .ib:active { transform: scale(.88); }
+.btn:active, .chip:active, .where:active, .fill button:active { transform: scale(.96); }
+.row:active, .st:active, #rcOpen:active { transform: scale(.985); }
+.tag button { animation: tag-in .34s var(--spring) backwards; animation-delay: var(--d, 0s); }
+.tag svg { animation: appear .2s backwards; animation-delay: var(--d, 0s); }
+.tag.gone { animation: tag-out .15s forwards; }
+#trendChart.draw .trend-line { stroke-dasharray: 1; animation: line-in .8s var(--ease); }
+#trendChart.draw .trend-area { animation: appear .5s .35s backwards; }
+#trendChart.draw .trend-dot { animation: appear .2s .7s backwards; }
+/* While a route is being looked up, road markings run along the button or the route card. */
+.routing #routeBtn, .routing .routecard { position: relative; overflow: hidden; }
+.routing #routeBtn::after, .routing .routecard::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px;
+  background: repeating-linear-gradient(90deg, var(--accent) 0 16px, transparent 16px 28px) 0 0 / 28px 100%; animation: road .45s linear infinite, appear .2s;
+}
+:root[data-theme="dark"].routing #routeBtn::after { background-image: repeating-linear-gradient(90deg, var(--on-fill) 0 16px, transparent 16px 28px); }
+@supports (interpolate-size: allow-keywords) {
+  details { interpolate-size: allow-keywords; }
+  details::details-content { height: 0; overflow: clip; transition: height .35s var(--ease), content-visibility .35s allow-discrete; }
+  details[open]::details-content { height: auto; }
+}
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }   /* the script grows the new theme from its button */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+  details::details-content { transition: none !important; }   /* on its own: a browser that doesn't know it drops the whole rule */
 }
 </style>
 </head>
-<body>
-<div class="wrap">
-  <header>
-    <div class="brand">
-      <img src="icons/icon.svg" width="40" height="40" alt="">
-      <div>
-        <h1>Litras</h1>
-        <span class="sub">What will this drive cost you?</span>
-      </div>
+<body data-view="home" class="start">
+<div id="map" role="region" aria-label="Map"></div>
+
+<div class="top" id="top">
+  <header class="bar">
+    <h1 class="word">Litras</h1>
+    <div>
+      <button class="round" id="themeBtn" type="button" role="switch" aria-checked="false" aria-label="Dark mode">
+        <svg class="i moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+        <svg class="i sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+      <button class="round" id="carBtn" type="button" aria-label="Car and settings">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v-4l2-1.5L7 7h10l2 4.5 2 1.5v4zM5 17v2.5M19 17v2.5M6 11.5h12"/></svg>
+      </button>
     </div>
-    <button class="theme" id="themeBtn" type="button" role="switch" aria-checked="false" aria-label="Dark mode">
-      <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
-      <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
-      <span id="themeText">Light</span>
-    </button>
   </header>
+  <div class="routecard">
+    <button class="ib" id="tripClose" type="button" aria-label="Close this trip"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button id="rcOpen" type="button" aria-label="Change the route"></button>
+    <button class="ib" id="rcAdd" type="button" aria-label="Add a stop"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button class="ib" id="rcSwap" type="button" aria-label="Swap From and To"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16M8 20l-4-4M8 20l4-4M16 20V4M16 4l-4 4M16 4l4 4"/></svg></button>
+  </div>
+  <div class="note" id="mapNote" role="status" hidden></div>
+</div>
 
-  <main class="app">
+<div class="floats" id="floats">
+  <p class="credit"><a href="https://openfreemap.org">OpenFreeMap</a> <a href="https://www.openmaptiles.org/">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></p>
+  <button class="round" id="locate" type="button" aria-label="Show where I am"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg></button>
+</div>
 
-    <section class="sec" aria-labelledby="h-trip">
-      <h2 id="h-trip">Trip</h2>
-      <div class="saved" id="savedWrap" hidden>
-        <div class="field-label" id="savedLabel">Saved trips</div>
-        <ul class="trips" id="tripList" aria-labelledby="savedLabel"></ul>
+<main class="sheet" id="sheet">
+  <button class="grab" id="grab" type="button" aria-label="Show more" aria-expanded="false"></button>
+  <div class="scroll" id="scroll">
+
+    <section class="view" data-view="home" aria-label="Start">
+      <button class="where" id="whereTo" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>Where to?</button>
+      <ul id="tripList" aria-label="Saved trips"></ul>
+      <p class="hint" id="noTrips">Trips you save show up here with what they cost today.</p>
+      <div class="cut">
+        <button class="row" id="cheapRow" type="button">
+          <span class="ic on"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4.5A1.5 1.5 0 0 1 6.5 3h6A1.5 1.5 0 0 1 14 4.5V21M3.5 21h12M5 10h9M14 13h1.500a1.5 1.5 0 0 1 1.5 1.500V17a1.5 1.5 0 0 0 3 0V9l-3-3"/></svg></span>
+          <span><span id="cheapTitle">Fuel prices</span><small id="cheapSub"></small></span>
+          <span class="end" id="cheapPrice"></span>
+        </button>
       </div>
-      <div class="route">
+    </section>
+
+    <section class="view" data-view="search" aria-labelledby="h-search">
+      <div class="vh"><button class="ib back" type="button" aria-label="Back"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="h-search" tabindex="-1">Where to?</h2></div>
+      <div class="field">
+        <button id="useLocation" class="link" type="button">Use my location</button>
+        <label class="f" for="origin">From <input id="origin" type="text" placeholder="Town, address or place" autocomplete="off" enterkeyhint="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="originList"></label>
+        <ul class="sugg" id="originList" role="listbox" aria-label="Suggestions" hidden></ul>
+      </div>
+      <p class="hint" id="locMsg" role="status" hidden></p>
+      <div>
+        <div id="stops"></div>
         <div class="field">
-          <button id="useLocation" class="quiet loc-btn" type="button">Use my location</button>
-          <label for="origin">From <input id="origin" type="text" placeholder="Town, address or place" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="originList"></label>
-          <ul class="sugg" id="originList" role="listbox" hidden></ul>
+          <label class="f" for="dest">To <input id="dest" type="text" placeholder="Town, address or place" autocomplete="off" enterkeyhint="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="destList"></label>
+          <ul class="sugg" id="destList" role="listbox" aria-label="Suggestions" hidden></ul>
         </div>
-        <div class="hint" id="locMsg" role="status" hidden></div>
-        <div id="stops" class="route"></div>
-        <div class="field">
-          <label for="dest">To <input id="dest" type="text" placeholder="Town, address or place" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="destList"></label>
-          <ul class="sugg" id="destList" role="listbox" hidden></ul>
+      </div>
+      <button id="routeBtn" class="btn go wide" type="button">Show route</button>
+      <p class="msg" id="routeMsg" role="status"></p>
+      <div class="acts"><button id="addStop" class="link" type="button">Add a stop</button><button id="typeDistance" class="link" type="button">Type a distance instead</button></div>
+    </section>
+
+    <section class="view" data-view="trip" aria-label="This trip">
+      <div class="cost"><span id="rCost">€0.00</span><div><span id="rLitres"></span><small id="rSub"></small></div></div>
+      <div class="gauge" aria-hidden="true"><i id="gaugeFill"></i></div>
+      <div class="gauge-l"><span id="gaugeText"></span><span id="rRange"></span></div>
+      <div class="chips">
+        <button class="chip" id="carChip" type="button"></button>
+        <label class="chip"><input id="roundTrip" type="checkbox" aria-label="Round trip"><span id="roundText">One way</span></label>
+        <button class="chip" id="cycleChip" type="button" aria-expanded="false" aria-controls="cycleBox"></button>
+      </div>
+      <div id="cycleBox" hidden>
+        <div class="seg" role="radiogroup" aria-label="Driving type">
+          <label><input type="radio" name="cycle" value="auto" checked><span>Auto</span></label>
+          <label><input type="radio" name="cycle" value="city"><span>City</span></label>
+          <label><input type="radio" name="cycle" value="mixed"><span>Mixed</span></label>
+          <label><input type="radio" name="cycle" value="highway"><span>Highway</span></label>
         </div>
-        <div><button id="addStop" class="quiet" type="button">+ Add a stop</button></div>
+        <p class="hint" id="cycleNote" role="status" style="margin-top:8px"></p>
       </div>
-      <div class="actions">
-        <button id="routeBtn" class="primary" type="button">Calculate route</button>
-        <span class="msg" id="routeMsg" role="status"></span>
-      </div>
-      <div class="row2">
-        <label for="distance">Distance (km) <input id="distance" type="number" step="0.1" min="0" value="0"></label>
-        <label for="duration">Drive time <input id="duration" type="text" value="" placeholder="From route" readonly></label>
-      </div>
-      <div class="hint" id="distHint">Example distance. Calculate a route to fill this in, or type your own.</div>
-      <ol class="legs" id="legs" aria-label="Route legs" hidden></ol>
-      <div class="field-label" id="cycleLabel">Driving type</div>
-      <div class="seg seg4" role="radiogroup" aria-labelledby="cycleLabel">
-        <label><input type="radio" name="cycle" value="auto" checked><span>Auto</span></label>
-        <label><input type="radio" name="cycle" value="city"><span>City</span></label>
-        <label><input type="radio" name="cycle" value="mixed"><span>Mixed</span></label>
-        <label><input type="radio" name="cycle" value="highway"><span>Highway</span></label>
-      </div>
-      <div class="hint" id="cycleNote" role="status"></div>
-      <div class="tripopts">
-        <label class="check" for="roundTrip"><input id="roundTrip" type="checkbox"> Round trip</label>
-        <label class="perweek" for="perWeek">Trips per week <input id="perWeek" type="number" step="1" min="0" max="50" placeholder="e.g. 5"></label>
-      </div>
-      <div class="actions"><button id="saveTripBtn" class="quiet" type="button" aria-expanded="false" aria-controls="saveTrip">Save this trip</button></div>
-      <form id="saveTrip" class="savebox" hidden>
-        <label for="tripName">Name <input id="tripName" type="text" maxlength="60" required></label>
-        <button class="primary" type="submit">Save</button>
-        <button id="saveTripCancel" type="button">Cancel</button>
+      <div class="fill" id="rsRecommend" data-fold hidden><span><b id="rsRecTitle"></b><span id="rsRecSub"></span></span><button id="rsAddRec" type="button">Add stop</button></div>
+      <p class="hint" id="rsPlain" data-fold hidden></p>
+      <p class="msg" id="tripMsg" role="status" data-fold></p>
+
+      <div class="acts" id="saveActs"><button id="saveTripBtn" class="btn" type="button" aria-expanded="false" aria-controls="saveTrip">Save this trip</button></div>
+      <form id="saveTrip" hidden>
+        <label class="f" for="tripName">Name <input id="tripName" type="text" maxlength="60" required></label>
+        <div class="acts" style="margin-top:12px"><button class="btn go" type="submit">Save</button><button id="saveTripCancel" class="btn" type="button">Cancel</button></div>
       </form>
-      <details>
-        <summary>Routing options</summary>
-        <div class="stack">
-          <label for="orsKey">OpenRouteService key (optional)
-            <input id="orsKey" type="password" autocomplete="off" placeholder="Empty = free OSRM demo server">
-          </label>
-          <div class="hint">Routes use the public OSRM server by default. A free key from openrouteservice.org is used instead when entered, and is stored only in this browser.</div>
-        </div>
+      <div class="acts" id="savedActs" hidden><span id="savedAs"></span><button id="removeTrip" class="link danger" type="button">Remove</button></div>
+
+      <details class="sec" id="routeStations" hidden>
+        <summary><span id="rsSummary"></span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+        <ul id="rsList"></ul>
+        <button id="rsShowAll" class="link" type="button" hidden></button>
+        <p class="hint">Positions are looked up from addresses, so a few stations can't be shown.</p>
       </details>
-    </section>
 
-    <aside class="side" aria-label="Results and map">
-      <section class="results" id="results" aria-labelledby="h-res">
-        <h2 id="h-res">This trip</h2>
-        <div class="hero">
-          <div class="cost"><div class="k">Cost</div><div class="v"><span id="rCost">0.00</span><span class="u">EUR</span></div></div>
-          <div class="fuel"><div class="k">Fuel</div><div class="v"><span id="rLitres">0.0</span><span class="u">L</span></div></div>
-        </div>
+      <div class="sec">
+        <button class="row plain" id="priceRow" type="button"><span>Fuel price<small id="priceRowSub"></small></span><span class="end"><span id="priceRowVal"></span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span></button>
         <div class="stats">
-          <div><div class="k">Distance</div><div class="v" id="rKm">0 km</div></div>
-          <div><div class="k">Consumption</div><div class="v" id="rCons">0 l/100</div></div>
-          <div><div class="k">Per 100 km</div><div class="v" id="rPer100">0.00 EUR</div></div>
+          <div><small>Consumption</small><span id="rCons"></span></div>
+          <div><small>Per 100 km</small><span id="rPer100"></span></div>
         </div>
-        <div class="week" id="weekBox" hidden>
-          <div><div class="k" id="rWeekK">Per week</div><div class="v" id="rWeek">0.00 EUR</div></div>
-          <div><div class="k">Per month</div><div class="v" id="rMonth">0.00 EUR</div></div>
-        </div>
-        <div>
-          <div class="gauge" aria-hidden="true"><i id="gaugeFill"></i></div>
-          <div class="gauge-l"><span id="gaugeText">Share of tank</span><span id="rRange">Range 0 km</span></div>
-        </div>
-      </section>
-
-      <section class="results rs" id="routeStations" aria-labelledby="h-rs" hidden>
-        <div>
-          <h2 id="h-rs"><button id="rsToggle" class="rs-toggle" type="button" aria-expanded="true">Stations on your route<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></h2>
-          <div class="hint rs-body" id="rsSummary" role="status"></div>
-        </div>
-        <div class="rs-rec rs-body" id="rsRecommend" hidden>
-          <p id="rsRecText"></p>
-          <button id="rsAddRec" class="primary" type="button">Add as stop</button>
-        </div>
-        <div class="msg err rs-body" id="rsMsg" role="status"></div>
-        <div class="rs-empty rs-body" id="rsEmpty" hidden>
-          <span id="rsEmptyText"></span>
-        </div>
-        <ul class="rs-list rs-body" id="rsList"></ul>
-        <button id="rsShowAll" class="quiet rs-body" type="button" hidden></button>
-        <div class="hint rs-body" id="rsNote" hidden>Positions are looked up from addresses, so a few stations can't be shown.</div>
-      </section>
-
-      <div class="mapbox">
-        <div id="map" role="region" aria-label="Route map"></div>
-        <div class="mapnote" id="mapNote" role="status" hidden></div>
       </div>
-    </aside>
 
-    <section class="sec" aria-labelledby="h-car">
-      <h2 id="h-car">Car</h2>
-      <label for="carSelect">Vehicle
-        <select id="carSelect"></select>
-      </label>
-      <div class="hint" id="carSummary"></div>
-      <div class="actions">
-        <button id="editCar" class="quiet" type="button" aria-controls="carForm" aria-expanded="false">Edit car</button>
-        <button id="newCar" class="quiet" type="button" aria-controls="carForm" aria-expanded="false">+ Add a car</button>
+      <div class="sec">
+        <div class="two">
+          <label class="f" for="distance">Distance, km <input id="distance" type="number" inputmode="decimal" step="0.1" min="0" value="0"></label>
+          <label class="f" for="perWeek">Trips per week <input id="perWeek" type="number" inputmode="numeric" step="1" min="0" max="50" placeholder="e.g. 5"></label>
+        </div>
+        <p class="hint" id="distHint"></p>
+        <div class="stats" id="weekBox" hidden><div><small>Per week</small><span id="rWeek"></span></div><div><small>Per month</small><span id="rMonth"></span></div></div>
       </div>
-      <form id="carForm" class="stack carform" hidden aria-labelledby="cfTitle">
-        <h3 id="cfTitle">Edit car</h3>
-        <label for="cfName">Name <input id="cfName" type="text" maxlength="60" placeholder="e.g. Skoda Octavia 2.0 TDI 110 kW" required></label>
-        <div class="row">
-          <label for="cfFuel">Fuel
-            <select id="cfFuel"><option value="petrol95">Petrol 95</option><option value="diesel">Diesel</option><option value="lpg">LPG</option></select>
-          </label>
-          <label for="cfTank">Tank (l) <input id="cfTank" type="number" min="10" max="150" step="1" required></label>
-          <label for="cfYear">Year <input id="cfYear" type="number" min="1950" max="2100" step="1" placeholder="optional"></label>
-        </div>
-        <div class="row">
-          <label for="cfCity">City, l/100 km <input id="cfCity" type="number" step="0.1" min="1" max="40" required></label>
-          <label for="cfMixed">Mixed, l/100 km <input id="cfMixed" type="number" step="0.1" min="1" max="40" required></label>
-          <label for="cfHwy">Highway, l/100 km <input id="cfHwy" type="number" step="0.1" min="1" max="40" required></label>
-        </div>
-        <div class="hint">Starting values are estimates. Replace them with your own measured numbers (see "Measure consumption" below).</div>
-        <div class="actions">
-          <button id="cfSave" class="primary" type="submit">Save</button>
-          <button id="cfCancel" type="button">Cancel</button>
-          <button id="cfDelete" class="quiet danger" type="button">Delete car</button>
-        </div>
-      </form>
+
+      <div class="sec" id="legsBox" hidden><h3>Each part</h3><ol class="legs" id="legs"></ol></div>
     </section>
 
-    <section class="sec" aria-labelledby="h-price">
-      <div class="sec-head">
-        <h2 id="h-price">Fuel price</h2>
-        <span class="pill" id="priceState">bundled</span>
-      </div>
-      <div class="row2">
-        <label for="priceNetwork">Station network <select id="priceNetwork"></select></label>
-        <label for="priceMuni">Municipality <select id="priceMuni"></select></label>
-      </div>
-      <div class="hint" id="muniNote" role="status" hidden></div>
-      <div class="seg seg2" role="radiogroup" aria-label="Price basis">
-        <label><input type="radio" name="basis" value="avg" checked><span>Average price</span></label>
+    <section class="view" data-view="station" aria-labelledby="stName">
+      <div class="vh"><button class="ib back" type="button" aria-label="Back"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="stName" tabindex="-1"></h2></div>
+      <div class="cost"><span id="stPrice" style="font-size:52px;font-weight:600;letter-spacing:-.04em;line-height:1"></span><div><span id="stFuel"></span><small id="stDate"></small></div></div>
+      <p id="stAddr"></p>
+      <p class="hint" id="stWhere"></p>
+      <div class="acts" data-fold><button id="stGo" class="btn go" type="button"></button><button id="stUse" class="btn" type="button">Use this price</button></div>
+      <p class="msg" id="stMsg" role="status" data-fold></p>
+    </section>
+
+    <section class="view" data-view="prices" aria-labelledby="h-price">
+      <div class="vh"><button class="ib back" type="button" aria-label="Back"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="h-price" tabindex="-1">Fuel prices</h2></div>
+      <div class="bigprice"><label class="f" for="price"><span id="priceLabel"></span> <input id="price" type="number" inputmode="decimal" step="0.001" min="0"></label><i aria-hidden="true">€ per litre</i></div>
+      <div class="seg" role="radiogroup" aria-label="Price basis">
+        <label><input type="radio" name="basis" value="avg" checked><span>Average</span></label>
         <label><input type="radio" name="basis" value="min"><span>Cheapest station</span></label>
       </div>
-      <div class="price-row">
-        <label for="price"><span id="priceLabel">Petrol 95 (EUR/l)</span> <input id="price" type="number" step="0.001" min="0"></label>
-        <div class="price-meta"><button id="priceRefresh" class="quiet" type="button">Reload prices</button></div>
+      <div class="pick">
+        <label class="f" for="priceMuni">Where <select id="priceMuni"></select></label>
+        <label class="f" for="priceNetwork">Station network <select id="priceNetwork"></select></label>
       </div>
-      <div class="trend" id="priceTrend" hidden>
-        <div id="trendText"></div>
-        <div class="seg trend-range" role="radiogroup" aria-label="Trend range">
-          <label><input type="radio" name="trendRange" value="5d"><span>5D</span></label>
-          <label><input type="radio" name="trendRange" value="30d" checked><span>30D</span></label>
-          <label><input type="radio" name="trendRange" value="1y"><span>1Y</span></label>
+      <p class="hint" id="muniNote" role="status" hidden></p>
+      <p class="hint" id="priceNote"></p>
+      <div class="sec" id="cheapBox"><h3 id="stationsSummary">Cheapest stations</h3><ul id="stationList"></ul></div>
+      <div class="sec" id="priceTrend" hidden>
+        <h3>In all of Lithuania</h3>
+        <p class="hint" id="trendText"></p>
+        <div class="seg" role="radiogroup" aria-label="Trend range">
+          <label><input type="radio" name="trendRange" value="5d"><span>5 days</span></label>
+          <label><input type="radio" name="trendRange" value="30d" checked><span>30 days</span></label>
+          <label><input type="radio" name="trendRange" value="1y"><span>1 year</span></label>
         </div>
-        <div class="trend-plot">
-          <svg id="trendChart" role="img" tabindex="0"></svg>
-          <div class="trend-tip" id="trendTip" aria-live="polite" hidden></div>
-        </div>
+        <div class="trend-plot" style="margin-top:18px"><svg id="trendChart" role="img" tabindex="0"></svg><div class="trend-tip" id="trendTip" aria-live="polite" hidden></div></div>
       </div>
-      <div class="hint" id="priceNote"></div>
-      <details>
-        <summary id="stationsSummary">Cheapest stations</summary>
-        <ul class="stlist" id="stationList"></ul>
+      <div class="sec"><p class="hint" id="priceState"></p><p class="hint">Source: Lithuanian Energy Agency (LEA) and the companies operating the stations. Prices are collected on working days at about 10:00.</p><button id="priceRefresh" class="link" type="button">Reload prices</button></div>
+    </section>
+
+    <section class="view" data-view="car" aria-labelledby="h-car">
+      <div class="vh"><button class="ib back" type="button" aria-label="Back"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="h-car" tabindex="-1">Your car</h2></div>
+      <label class="f" for="carSelect">Vehicle <select id="carSelect"></select></label>
+      <p class="hint" id="carSummary"></p>
+      <div class="acts"><button id="editCar" class="link" type="button" aria-controls="carForm" aria-expanded="false">Edit car</button><button id="newCar" class="link" type="button" aria-controls="carForm" aria-expanded="false">Add a car</button></div>
+      <form id="carForm" class="sec" hidden aria-labelledby="cfTitle">
+        <h3 id="cfTitle">Edit car</h3>
+        <label class="f" for="cfName">Name <input id="cfName" type="text" maxlength="60" placeholder="e.g. Skoda Octavia 2.0 TDI 110 kW" required></label>
+        <div class="three fuelrow">
+          <label class="f" for="cfFuel">Fuel <select id="cfFuel"><option value="petrol95">Petrol 95</option><option value="diesel">Diesel</option><option value="lpg">LPG</option></select></label>
+          <label class="f" for="cfTank">Tank, litres <input id="cfTank" type="number" inputmode="numeric" min="10" max="150" step="1" required></label>
+          <label class="f" for="cfYear">Year <input id="cfYear" type="number" inputmode="numeric" min="1950" max="2100" step="1"></label>
+        </div>
+        <p class="hint">Litres per 100 km. Starting values are estimates, so replace them with your own.</p>
+        <div class="three">
+          <label class="f" for="cfCity">City <input id="cfCity" type="number" inputmode="decimal" step="0.1" min="1" max="40" required></label>
+          <label class="f" for="cfMixed">Mixed <input id="cfMixed" type="number" inputmode="decimal" step="0.1" min="1" max="40" required></label>
+          <label class="f" for="cfHwy">Highway <input id="cfHwy" type="number" inputmode="decimal" step="0.1" min="1" max="40" required></label>
+        </div>
+        <div class="acts"><button id="cfSave" class="btn go" type="submit">Save</button><button id="cfCancel" class="btn" type="button">Cancel</button><button id="cfDelete" class="link danger" type="button">Delete car</button></div>
+      </form>
+      <div class="sec">
+        <h3>Measure consumption</h3>
+        <p class="hint">Fill the tank, drive, fill it again, then enter what the second fill took.</p>
+        <div class="three">
+          <label class="f" for="mKm">Km driven <input id="mKm" type="number" inputmode="decimal" step="0.1" min="0" placeholder="620"></label>
+          <label class="f" for="mL">Litres <input id="mL" type="number" inputmode="decimal" step="0.01" min="0" placeholder="44.8"></label>
+          <label class="f" for="mP">€ per litre <input id="mP" type="number" inputmode="decimal" step="0.001" min="0" placeholder="1.925"></label>
+        </div>
+        <button id="mBtn" class="btn wide" type="button">Calculate</button>
+        <p class="msg" id="mOut" role="status"></p>
+        <button id="mUse" class="link" type="button" hidden>Use as mixed value for this car</button>
+      </div>
+      <details class="sec">
+        <summary>Route service<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+        <div><label class="f" for="orsKey">OpenRouteService key (optional) <input id="orsKey" type="password" autocomplete="off" placeholder="Empty: free public server"></label>
+        <p class="hint" style="margin-top:8px">Routes use the public OSRM server. If you enter a free key from openrouteservice.org, that service is used instead. The key stays in this browser.</p></div>
       </details>
+      <div class="sec"><p class="hint">Map data &copy; OpenStreetMap contributors, map by OpenFreeMap and OpenMapTiles. Address search by Photon, municipality lookup by Nominatim, routes by OSRM or OpenRouteService.</p></div>
     </section>
 
-    <section class="sec" aria-labelledby="h-meas">
-      <h2 id="h-meas">Measure consumption</h2>
-      <div class="row">
-        <label for="mKm">Km since last fill <input id="mKm" type="number" step="0.1" min="0" placeholder="620"></label>
-        <label for="mL">Litres added <input id="mL" type="number" step="0.01" min="0" placeholder="44.8"></label>
-        <label for="mP">Price paid (EUR/l) <input id="mP" type="number" step="0.001" min="0" placeholder="1.925"></label>
-      </div>
-      <div class="actions">
-        <button id="mBtn" type="button">Calculate</button>
-        <span class="msg" id="mOut"></span>
-      </div>
-      <div class="actions">
-        <button id="mUse" type="button" hidden>Use as mixed value for this car</button>
-      </div>
-    </section>
+  </div>
+</main>
 
-  </main>
-
-  <footer class="foot">Map data &copy; OpenStreetMap contributors, tiles &copy; CARTO. Fuel prices: Lithuanian Energy Agency (LEA) and the companies operating the stations. Address search by Photon, municipality lookup by Nominatim (OpenStreetMap), routes by OSRM or OpenRouteService. Station positions looked up from addresses with Photon and Nominatim.</footer>
-</div>
-
-<div class="minibar" id="minibar" aria-hidden="true">
-  <div><b id="miniCost">0.00 EUR</b><span id="miniLitres">0.0 L</span></div>
-  <a href="#results" tabindex="-1">Results and map</a>
-</div>
-
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="config.js"></script>   <!-- optional, local only: window.FC_CONFIG = { cartoKey } -->
 <script src="prices.js"></script>
 <script src="route-stations.js"></script>
 <script src="drive-split.js"></script>
 <script>
 /* ---------- Configuration ---------- */
 
-// Fuel prices come from prices.js, which update_prices.py builds from the Lithuanian Energy Agency (LEA)
-// station price file. Without prices.js the page falls back to this bundled EU bulletin average.
 const PRICE_SEED = { date: "2026-10-12", source: "EU Weekly Oil Bulletin", petrol95: 1.925, diesel: 2.205, lpg: null };
 const FIELD = { petrol95: "p", diesel: "d", lpg: "l" };   // price field names inside prices.js
-
-// CARTO basemaps key (free for personal use, up to 5M tile requests a month), passed as ?key= on tile URLs.
-// It lives in config.js next to this page, which is kept out of the GitHub repository. Without it the map
-// uses CARTO's public basemap tiles, which need no key.
-const CARTO_KEY = (window.FC_CONFIG && window.FC_CONFIG.cartoKey) || "";
-
 const FUELS = { petrol95: "Petrol 95", diesel: "Diesel", lpg: "LPG" };
-
 const DEFAULT_CARS = [
   { id: "seat-leon-2017-18tsi", name: "SEAT Leon 1.8 TSI 132 kW", year: 2017, fuel: "petrol95", tank: 50,
     cons: { city: 9.2, mixed: 7.0, highway: 6.0 } }
@@ -595,6 +526,62 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } }
 };
 const today = () => new Date().toLocaleDateString("sv-SE");
+const euro = (n) => Number.isFinite(n) ? "€" + fmt(n, 2) : "–";
+const fmtKm = (km) => fmt(km, km < 10 ? 1 : 0) + " km";
+const STILL = matchMedia("(prefers-reduced-motion: reduce)");
+// Calls step(0..1, eased) every frame for ms, and last with exactly 1. Returns a function that stops it.
+function tween(ms, step) {
+  let id = 0;
+  const t0 = performance.now(), frame = (now) => {
+    const t = Math.min(1, Math.max(0, (now - t0) / ms));
+    if (t < 1) id = requestAnimationFrame(frame);
+    step(t < 1 ? (t < .5 ? 4 * t * t * t : 1 - Math.pow(2 - 2 * t, 3) / 2) : 1);
+  };
+  id = requestAnimationFrame(frame);
+  return () => cancelAnimationFrame(id);
+}
+// Runs a number up or down to its new value, like the counter on a pump. Only on the trip screen.
+const counters = new Map();   // element -> { shown, target, stop }
+function count(e, target, format, restart) {
+  const c = counters.get(e) || { shown: 0, target: NaN, stop: null };
+  counters.set(e, c);
+  if (!restart && c.stop && c.target === target) return;   // already on its way there
+  if (c.stop) { c.stop(); c.stop = null; }
+  const from = restart ? 0 : c.shown;
+  c.target = target;
+  if (STILL.matches || view !== "trip" || !Number.isFinite(target) || !Number.isFinite(from) || from === target) {
+    c.shown = target;
+    e.textContent = format(target);
+    return;
+  }
+  c.stop = tween(restart ? 900 : 450, (t) => {
+    c.shown = t < 1 ? from + (target - from) * t : target;
+    e.textContent = format(c.shown);
+    if (t === 1) c.stop = null;
+  });
+}
+const WIDE = matchMedia("(min-width: 900px), (orientation: landscape) and (max-height: 520px)");   // same as in the CSS
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+const SVG_NS = "http://www.w3.org/2000/svg";
+function svgEl(parent, name, attrs, text) {
+  const el = document.createElementNS(SVG_NS, name);
+  Object.keys(attrs).forEach((k) => el.setAttribute(k, attrs[k]));
+  if (text != null) el.textContent = text;
+  parent.appendChild(el);
+  return el;
+}
+function icon(d) {
+  const s = document.createElementNS(SVG_NS, "svg");
+  s.setAttribute("class", "i"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
+  svgEl(s, "path", { d });
+  return s;
+}
+const BOOKMARK = "M6 3h12v18l-6-5-6 5z";
 
 /* ---------- State ---------- */
 
@@ -602,6 +589,7 @@ let cars = store.get("fc.cars") || DEFAULT_CARS.map((c) => JSON.parse(JSON.strin
 let carId = store.get("fc.carId") || cars[0].id;
 let lea = null;   // window.FUEL_PRICES, when prices.js is present
 let priceDirty = false;
+let priceFrom = "";   // where the price in use comes from, in words
 
 // "My location" in the municipality filter. myMuni is the LEA name of the municipality you are in, kept
 // in fc.lastMuni so it also works offline. It is the only location detail the page stores.
@@ -619,6 +607,20 @@ let myMuniState = store.get("fc.locationDenied") ? "blocked" : myMuni ? "found" 
 if (!store.get("fc.nearMe")) { store.set("fc.priceMuni", MUNI_AUTO); store.set("fc.nearMe", true); }
 let lastMeasured = null;
 
+const places = { origin: null, dest: null };
+const stops = [];            // stops between From and To: { id, place, input, row, labelText }
+const MAX_STOPS = 8;
+let stopSeq = 0;
+let trip = null;             // the trip on screen: { points: [place], seconds, typed } (typed = distance entered by hand, no route)
+let lastRoute = null;        // { legs: [{ meters, seconds, split }], names: [...] } of that trip
+let routeCoords = null;      // its line as [lat, lng] points
+let routeItems = [];         // stations along the route (RouteStations.corridor items)
+let routeRecommendation = null;   // RouteStations.recommend result for routeItems
+let savedTrip = null;        // the saved trip that is open, if any
+let myPlace = null;          // { lat, lng, label } once the browser has shared the location
+let homeCheapest = null;     // the cheapest station for the current filters
+let shownStation = null;     // { station, price, item } in the station view
+
 const car = () => cars.find((c) => c.id === carId) || cars[0];
 const cycle = () => document.querySelector('input[name="cycle"]:checked').value;
 
@@ -634,16 +636,229 @@ function consFor(c, type, route) {
 const consNow = () => consFor(car(), cycle(), lastRoute);
 
 function syncCycleNote() {
-  const note = $("cycleNote");
-  note.hidden = cycle() !== "auto";
-  const sp = routeSplit(lastRoute);
-  if (!sp) { note.textContent = "Auto: no route yet, using Mixed"; return; }
+  const type = cycle(), sp = routeSplit(lastRoute);
+  $("cycleChip").textContent = { auto: "Auto", city: "City", mixed: "Mixed", highway: "Highway" }[type] + " driving";
+  if (type !== "auto") { $("cycleNote").textContent = "Uses your car's " + type + " consumption for the whole trip."; return; }
+  if (!sp) { $("cycleNote").textContent = "No route yet, so this uses mixed consumption."; return; }
   const parts = [["highway", sp.highway], ["mixed", sp.mixed], ["city", sp.city]]
     .map(([name, m]) => [name, Math.round(m / 1000)]).filter(([, km]) => km > 0);
-  note.textContent = "Auto: " + parts.map(([name, km]) => km + " km " + name).join(", ");
+  $("cycleNote").textContent = "From the road speeds: " + parts.map(([name, km]) => km + " km " + name).join(", ") + ".";
 }
 
-/* ---------- Car UI ---------- */
+/* ---------- Views and history ---------- */
+
+// One view shows in the sheet at a time. Each step is a history entry, so the phone's back button works.
+let view = "home";
+let fitPending = false;   // the map should move to the trip once its view is up, because the free space depends on it
+let draft = null;   // From, stops and To as they were when the search opened over a trip; Back restores them
+
+let moving = 1;   // 1 when the next view is a step forward, -1 when it is a step back
+function go(next, replace) {
+  moving = next === "home" ? -1 : 1;
+  const prev = replace ? (history.state || {}).prev : view;
+  history[replace ? "replaceState" : "pushState"]({ v: next, prev }, "");
+  enter(next);
+}
+function back() {
+  if ((history.state || {}).prev) history.back(); else go("home", true);
+}
+addEventListener("popstate", (e) => {
+  moving = moving === 2 ? 1 : -1;
+  enter((e.state || {}).v || "home");
+});
+
+function enter(next) {
+  if (view === "search" && next !== "search") {
+    routeSeq++;   // a route still being calculated is no longer wanted
+    setRouting(false);
+    if (draft) { putPlaces(draft); draft = null; }
+  }
+  if (next === "home") closeTrip();
+  if ((next === "trip" && !trip) || (next === "station" && !shownStation)) { history.replaceState({ v: "home" }, ""); next = "home"; }
+  const changed = view !== next;
+  view = next;
+  document.body.dataset.view = view;
+  document.body.classList.toggle("trip", !!trip && view !== "search");
+  if (view !== "station") pickStation(null);
+  $("scroll").scrollTop = 0;
+  setSnap(["search", "prices", "car"].includes(view) ? "full" : "mid");
+  if (view === "prices") { renderTrend(); drawTrendIn(); }   // it needs its width
+  syncTop();
+  if (fitPending && (view === "trip" || view === "home")) { fitPending = false; fitMap(); if (view === "trip") revealTrip(changed); }
+  if (changed && !STILL.matches) {
+    viewEl().animate([{ opacity: 0, transform: "translateX(" + moving * 32 + "px)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "cubic-bezier(.2, .8, .3, 1)" });
+  }
+  if (changed) {
+    const h = document.querySelector('.view[data-view="' + view + '"] h2');
+    if (h) h.focus({ preventScroll: true });
+  }
+}
+
+const capturePlaces = () => ({
+  origin: places.origin, originText: $("origin").value, dest: places.dest, destText: $("dest").value,
+  stops: stops.map((s) => ({ place: s.place, text: s.input.value }))
+});
+function putPlaces(d) {
+  stops.slice().forEach((s) => s.row.remove());
+  stops.length = 0;
+  d.stops.forEach((p) => { const s = addStop(false); s.place = p.place; s.input.value = p.text; });
+  renumberStops();
+  places.origin = d.origin; $("origin").value = d.originText;
+  places.dest = d.dest; $("dest").value = d.destText;
+}
+
+function openSearch(focusId) {
+  routeMessage("");
+  if (trip && !draft) draft = capturePlaces();
+  go("search", view === "station");
+  const input = focusId ? $(focusId) : null;
+  if (input) input.focus();
+}
+
+// Shows the trip. When the step before this one was already the trip, go back to it instead of stacking a second one.
+function openTrip() {
+  draft = null;
+  if (view === "trip") { enter("trip"); return; }
+  if (view !== "home" && (history.state || {}).prev === "trip") { moving = 2; history.back(); return; }   // 2: back in the history, but a step forward for the person
+  go("trip", view !== "home");
+}
+
+function closeTrip() {
+  if (!trip) return;
+  if (stopReveal) { stopReveal(); stopReveal = null; }
+  if (routeDrawn < 1) { routeDrawn = 1; if (mapReady) syncDrawn(); }
+  trip = lastRoute = routeCoords = savedTrip = null;
+  $("roundTrip").checked = false;
+  $("perWeek").value = "";
+  $("distance").value = 0;
+  document.querySelector('input[name="cycle"][value="auto"]').checked = true;
+  $("cycleBox").hidden = true;
+  $("cycleChip").setAttribute("aria-expanded", "false");
+  openSaveForm(false);
+  putPlaces({ origin: myPlace, originText: myPlace ? myPlace.label : "", dest: null, destText: "", stops: [] });
+  calc();
+  renderRouteStations();
+  fitPending = true;
+}
+
+/* ---------- Sheet ---------- */
+
+// Heights: "low" shows the first lines, "mid" ends at the view's last data-fold element (or its end), "full" is everything.
+let snap = "mid", snapHeights = { low: 0, mid: 0, full: 0 };
+
+const viewEl = () => document.querySelector('.view[data-view="' + view + '"]');
+function measureSheet() {
+  const H = innerHeight, section = viewEl(), tall = ["search", "prices", "car"].includes(view);
+  const pad = parseFloat(getComputedStyle($("scroll")).paddingBottom) || 20;
+  const full = Math.min(H - (tall ? 28 : $("top").offsetHeight + 28), tall ? Infinity : section.offsetHeight + 30 + pad);
+  const folds = Array.from(section.querySelectorAll("[data-fold]")).filter((f) => f.offsetHeight);
+  const last = folds[folds.length - 1];
+  const need = last ? last.getBoundingClientRect().bottom - section.getBoundingClientRect().top + 30 + pad : full;
+  const mid = Math.min(full, need, H * .62);
+  return { low: Math.min(mid, view === "home" ? 112 : 128), mid, full };
+}
+function placeSheet(h) {
+  $("sheet").style.transform = "translateY(" + (innerHeight - h) + "px)";
+}
+function layoutSheet() {
+  const s = $("sheet");
+  if (WIDE.matches) {
+    s.style.transform = s.style.height = "";
+    s.classList.remove("full");
+    document.body.classList.remove("covered");
+    document.documentElement.style.setProperty("--sheet-h", "0px");
+    return;
+  }
+  snapHeights = measureSheet();
+  s.style.height = snapHeights.full + "px";
+  placeSheet(snapHeights[snap]);
+  document.body.classList.toggle("covered", snap === "full" && snapHeights.full > innerHeight - 40);
+  s.classList.toggle("full", snap === "full" || snapHeights.full - snapHeights[snap] < 2);
+  document.documentElement.style.setProperty("--sheet-h", (snap === "full" ? snapHeights.mid : snapHeights[snap]) + "px");
+  $("grab").setAttribute("aria-expanded", String(snap === "full"));
+  $("grab").setAttribute("aria-label", snap === "full" ? "Show less" : "Show more");
+}
+function setSnap(next) {
+  snap = next;
+  if (snap !== "full") $("scroll").scrollTop = 0;
+  layoutSheet();
+}
+
+function wireSheet() {
+  const sheet = $("sheet"), scroll = $("scroll");
+  let drag = null;   // { y, h, last, v, on }
+  const start = (y) => { drag = { y, h: snapHeights[snap], last: y, t: performance.now(), v: 0, on: false }; };
+  const move = (y) => {
+    const now = performance.now();
+    if (now > drag.t) drag.v = .6 * (y - drag.last) / (now - drag.t) + .4 * drag.v;
+    drag.last = y; drag.t = now;
+    sheet.classList.add("drag");
+    placeSheet(Math.max(snapHeights.low - 20, Math.min(snapHeights.full, drag.h - (y - drag.y))));
+  };
+  const end = () => {
+    const d = drag;
+    drag = null;
+    sheet.classList.remove("drag");
+    if (!d || !d.on) return;
+    const h = d.h - (d.last - d.y) - d.v * 160;   // carry on a little in the direction of a flick
+    const names = ["low", "mid", "full"];
+    setSnap(names.reduce((a, b) => Math.abs(snapHeights[b] - h) < Math.abs(snapHeights[a] - h) ? b : a));
+  };
+  sheet.addEventListener("touchstart", (e) => {
+    drag = null;
+    if (WIDE.matches || e.touches.length !== 1 || e.target.closest("#trendChart, .sugg")) return;
+    start(e.touches[0].clientY);
+  }, { passive: true });
+  sheet.addEventListener("touchmove", (e) => {
+    if (!drag) return;
+    const y = e.touches[0].clientY, dy = y - drag.y;
+    if (!drag.on) {
+      if (Math.abs(dy) < 6) return;
+      const onGrab = e.target === $("grab");
+      if (!onGrab && sheet.classList.contains("full") && !(dy > 0 && scroll.scrollTop <= 0)) { drag = null; return; }   // the content scrolls
+      drag.on = true;
+      drag.y = y;
+    }
+    if (e.cancelable) e.preventDefault();
+    move(y);
+  }, { passive: false });
+  sheet.addEventListener("touchend", end);
+  sheet.addEventListener("touchcancel", end);
+  let dragged = false;
+  $("grab").addEventListener("pointerdown", (e) => {
+    dragged = false;
+    if (e.pointerType === "touch") return;
+    $("grab").setPointerCapture(e.pointerId);
+    start(e.clientY);
+  });
+  $("grab").addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch" || !drag) return;
+    if (!drag.on && Math.abs(e.clientY - drag.y) < 4) return;
+    drag.on = dragged = true;
+    move(e.clientY);
+  });
+  $("grab").addEventListener("pointerup", (e) => { if (e.pointerType !== "touch") end(); });
+  $("grab").addEventListener("click", () => { if (dragged) { dragged = false; return; } setSnap(snap === "mid" ? "full" : "mid"); });
+  sheet.addEventListener("wheel", (e) => { if (!WIDE.matches && !sheet.classList.contains("full") && e.deltaY > 0) setSnap("full"); }, { passive: true });
+  // Keyboard users can reach a control below the visible part: open the sheet for it.
+  scroll.addEventListener("focusin", (e) => {
+    if (WIDE.matches || sheet.classList.contains("full")) return;
+    if (e.target.matches(":focus-visible") && e.target.getBoundingClientRect().bottom > innerHeight - 8) setSnap("full");
+    scroll.scrollTop = 0;
+  });
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(() => { if (!drag) layoutSheet(); });
+    document.querySelectorAll(".view").forEach((v) => ro.observe(v));
+    new ResizeObserver(syncTop).observe($("top"));
+  }
+  addEventListener("resize", () => { layoutSheet(); syncTop(); });
+}
+function syncTop() { document.documentElement.style.setProperty("--top-h", $("top").offsetHeight + "px"); }
+
+/* ---------- Car ---------- */
+
+// "SEAT Leon 1.8 TSI 132 kW" -> "SEAT Leon"
+const shortCar = (name) => name.split(" ").slice(0, 2).join(" ");
 
 function renderCars(keepPrice) {
   const sel = $("carSelect");
@@ -655,13 +870,13 @@ function renderCars(keepPrice) {
 // keepPrice: leave a price the person typed or picked (same fuel); otherwise take the network price for the car's fuel.
 function syncCarFields(keepPrice) {
   const c = car();
-  $("carSummary").textContent = FUELS[c.fuel] + " · " + c.tank + " l tank · " +
-    [c.cons.city, c.cons.mixed, c.cons.highway].map((v) => fmt(v, 1)).join(" / ") + " l/100 km (city / mixed / highway)";
-  $("priceLabel").textContent = FUELS[c.fuel] + " (EUR/l)";
+  $("carSummary").textContent = FUELS[c.fuel] + ", " + c.tank + " litre tank. Litres per 100 km: " +
+    fmt(c.cons.city, 1) + " city, " + fmt(c.cons.mixed, 1) + " mixed, " + fmt(c.cons.highway, 1) + " highway.";
+  $("carChip").textContent = shortCar(c.name);
+  $("priceLabel").textContent = FUELS[c.fuel] + ", the price your trips use";
   if (keepPrice && priceDirty) { calc(); return; }
   priceDirty = false;
   applyPriceToInput();
-  calc();
 }
 
 // One form edits the selected car or adds a new one.
@@ -694,45 +909,60 @@ function carsChanged(keepPrice) {
 /* ---------- Calculation ---------- */
 
 function calc() {
-  const c = car();
-  const cons = consNow();
+  const c = car(), cons = consNow();
   syncCycleNote();
-  const oneWay = Math.max(0, parseFloat($("distance").value) || 0);
-  const km = oneWay * ($("roundTrip").checked ? 2 : 1);
-  const price = parseFloat($("price").value) || 0;
-  const litres = km * cons / 100;
-  const cost = litres * price;
-  const range = cons > 0 ? c.tank / cons * 100 : 0;
+  const round = $("roundTrip").checked, times = round ? 2 : 1;
+  const km = Math.max(0, parseFloat($("distance").value) || 0) * times;
+  const typedPrice = parseFloat($("price").value);
+  const price = typedPrice > 0 ? typedPrice : NaN;   // no price known: say so instead of showing 0
+  const litres = km * cons / 100, cost = litres * price;
+  const seconds = trip && trip.seconds ? trip.seconds * times : 0;
 
-  $("rLitres").textContent = fmt(litres, 1);
-  $("rCost").textContent = fmt(cost, 2);
-  $("rKm").textContent = fmt(km, 1) + " km";
-  $("rCons").textContent = fmt(cons, 1) + " l/100";
-  $("rPer100").textContent = fmt(cons * price, 2) + " EUR";
-  $("rRange").textContent = "Range " + fmt(range, 0) + " km";
+  count($("rCost"), cost, euro);
+  $("rCost").classList.toggle("long", euro(cost).length > 6);
+  count($("rLitres"), litres, (n) => fmt(n, 1) + " litres");
+  $("rSub").textContent = fmtKm(km) + (seconds ? ", " + fmtDuration(seconds) : "");
+  $("roundText").textContent = round ? "Round trip" : "One way";
   const share = c.tank > 0 ? litres / c.tank * 100 : 0;
   $("gaugeFill").style.width = Math.min(100, share) + "%";
-  $("gaugeText").textContent = share > 100
-    ? "Needs " + fmt(Math.ceil(share / 100), 0) + " tanks, plan a stop"
-    : fmt(share, 0) + "% of a " + c.tank + " l tank";
-  renderLegs();
-  $("miniCost").textContent = fmt(cost, 2) + " EUR";
-  $("miniLitres").textContent = fmt(litres, 1) + " L";
+  $("gaugeText").textContent = share > 100 ? "Needs " + Math.ceil(share / 100) + " tanks, plan a stop" : fmt(share, 0) + "% of your tank";
+  $("rRange").textContent = fmt(cons > 0 ? c.tank / cons * 100 : 0, 0) + " km on a full tank";
+  $("rCons").textContent = fmt(cons, 1) + " L/100 km";
+  $("rPer100").textContent = euro(cons * price);
+  $("priceRowVal").textContent = Number.isFinite(price) ? fmt(price, 3) : "Add one";
+  $("priceRowSub").textContent = priceFrom;
   const perWeek = Math.max(0, parseInt($("perWeek").value, 10) || 0);
   $("weekBox").hidden = !(perWeek > 0);
-  $("rWeekK").textContent = "Per week (" + perWeek + "×)";
-  $("rWeek").textContent = fmt(cost * perWeek, 2) + " EUR";
-  $("rMonth").textContent = fmt(cost * perWeek * 52 / 12, 2) + " EUR";
+  $("rWeek").textContent = euro(cost * perWeek);
+  $("rMonth").textContent = euro(cost * perWeek * 52 / 12);
+  renderLegs();
   renderTrips();
 }
 
 /* ---------- Prices ---------- */
 
-const PRICE_SOURCE_LINE = "Source: Lithuanian Energy Agency (LEA) and the companies operating the stations. Prices are collected on working days at about 10:00.";
-
 const ON_WEB = location.protocol === "http:" || location.protocol === "https:";   // opened from a site, not the file
 const daysOld = (iso) => Math.round((new Date(today()) - new Date(iso)) / 864e5);
 const fmtDate = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+// LEA names municipalities in the genitive ("Vilniaus m. sav."). People say Vilnius.
+const TOWNS = {
+  Akmenės: "Akmenė", Alytaus: "Alytus", Anykščių: "Anykščiai", Birštono: "Birštonas", Biržų: "Biržai", Druskininkų: "Druskininkai",
+  Elektrėnų: "Elektrėnai", Ignalinos: "Ignalina", Jonavos: "Jonava", Joniškio: "Joniškis", Jurbarko: "Jurbarkas", Kaišiadorių: "Kaišiadorys",
+  Kalvarijos: "Kalvarija", Kauno: "Kaunas", "Kazlų Rūdos": "Kazlų Rūda", Kelmės: "Kelmė", Klaipėdos: "Klaipėda", Kretingos: "Kretinga",
+  Kupiškio: "Kupiškis", Kėdainių: "Kėdainiai", Lazdijų: "Lazdijai", Marijampolės: "Marijampolė", Mažeikių: "Mažeikiai", Molėtų: "Molėtai",
+  Neringos: "Neringa", Pagėgių: "Pagėgiai", Pakruojo: "Pakruojis", Palangos: "Palanga", Panevėžio: "Panevėžys", Pasvalio: "Pasvalys",
+  Plungės: "Plungė", Prienų: "Prienai", Radviliškio: "Radviliškis", Raseinių: "Raseiniai", Rietavo: "Rietavas", Rokiškio: "Rokiškis",
+  Skuodo: "Skuodas", Tauragės: "Tauragė", Telšių: "Telšiai", Trakų: "Trakai", Ukmergės: "Ukmergė", Utenos: "Utena", Varėnos: "Varėna",
+  Vilkaviškio: "Vilkaviškis", Vilniaus: "Vilnius", Visagino: "Visaginas", Zarasų: "Zarasai", Šakių: "Šakiai", Šalčininkų: "Šalčininkai",
+  Šiaulių: "Šiauliai", Šilalės: "Šilalė", Šilutės: "Šilutė", Širvintų: "Širvintos", Švenčionių: "Švenčionys"
+};
+function muniName(m) {
+  const p = /^(.*?)( [mr]\.)? sav\.$/.exec(m), town = p && TOWNS[p[1]];
+  return town ? town + (p[2] === " r." ? " district" : "") : m;
+}
+// "Circle K Lietuva" -> "Circle K": the country part of a company name says nothing here.
+const brand = (c) => c.replace(/ (LT|Lietuva|Baltics Retail)$/, "");
 
 function loadLea() {
   lea = window.FUEL_PRICES && Array.isArray(window.FUEL_PRICES.stations) ? window.FUEL_PRICES : null;
@@ -740,15 +970,16 @@ function loadLea() {
   net.innerHTML = ""; muni.innerHTML = "";
   net.appendChild(new Option("All networks", ""));
   muni.appendChild(new Option(myLocationLabel(), MUNI_AUTO));
-  muni.appendChild(new Option("All municipalities", ""));
+  muni.appendChild(new Option("All of Lithuania", ""));
   leaMunis = [];
   if (lea) {
     const counts = {};
     lea.stations.forEach((s) => { counts[s.c] = (counts[s.c] || 0) + 1; });
     Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b))
-      .forEach((n) => net.appendChild(new Option(n + " (" + counts[n] + ")", n)));
-    leaMunis = Array.from(new Set(lea.stations.map((s) => s.m).filter(Boolean))).sort((a, b) => a.localeCompare(b, "lt"));
-    leaMunis.forEach((m) => muni.appendChild(new Option(m, m)));
+      .forEach((n) => net.appendChild(new Option(brand(n) + " (" + counts[n] + ")", n)));
+    leaMunis = Array.from(new Set(lea.stations.map((s) => s.m).filter(Boolean)))
+      .sort((a, b) => muniName(a).localeCompare(muniName(b), "lt"));
+    leaMunis.forEach((m) => muni.appendChild(new Option(muniName(m), m)));
     net.value = store.get("fc.priceNet") || "";
     const savedMuni = store.get("fc.priceMuni");
     muni.value = savedMuni == null ? MUNI_AUTO : savedMuni;
@@ -758,23 +989,24 @@ function loadLea() {
   net.disabled = muni.disabled = !lea;
 }
 
+function stationRow(s, price, sub, isRec) {
+  const b = el("button", "st" + (isRec ? " rec" : ""));
+  b.type = "button";
+  const t = el("span", "", brand(s.c));
+  sub.forEach((line) => t.append(el("small", "", line)));
+  b.append(el("b", "", fmt(price, 3)), t);
+  return b;
+}
+
 function renderStations(rows, field) {
   const list = $("stationList");
   list.innerHTML = "";
-  rows.slice().sort((a, b) => a[field] - b[field] || a.c.localeCompare(b.c)).slice(0, 8).forEach((s) => {
-    const li = document.createElement("li");
-    const b = document.createElement("button");
-    b.type = "button";
-    const p = document.createElement("span"); p.className = "p"; p.textContent = fmt(s[field], 3);
-    const t = document.createElement("span"); t.textContent = s.c;
-    const small = document.createElement("small"); small.textContent = s.a + (s.m ? " · " + s.m : "");
-    t.appendChild(small);
-    b.append(p, t);
-    b.addEventListener("click", () => {
-      $("price").value = s[field]; priceDirty = true; calc();
-      $("priceNote").textContent = "Using the price at " + s.c + ", " + s.a + ". Change a filter to go back to an average.";
-    });
-    li.appendChild(b); list.appendChild(li);
+  rows.slice(0, 8).forEach((s) => {
+    const b = stationRow(s, s[field], [s.a]);
+    b.addEventListener("click", () => openStation(s));
+    const li = el("li");
+    li.append(b);
+    list.append(li);
   });
 }
 
@@ -782,24 +1014,13 @@ function renderStations(rows, field) {
 
 const shortDate = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const monthName = (iso) => new Date(iso).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" });
-const SVG_NS = "http://www.w3.org/2000/svg";
 const TREND_H = 150, TREND_M = { top: 8, right: 46, bottom: 20, left: 2 };
 const TREND_WORKING_DAYS = { "5d": 5, "30d": 30 };
 let trend = null;   // what is drawn now: { pts, xy, fuel, width }
-
 function changeWords(from, to) {
   const ct = Math.round((to - from) * 1000) / 10;
   return ct === 0 ? "Unchanged" : (ct > 0 ? "Up " : "Down ") + fmt(Math.abs(ct), 1) + " ct";
 }
-
-function svgEl(parent, name, attrs, text) {
-  const el = document.createElementNS(SVG_NS, name);
-  Object.keys(attrs).forEach((k) => el.setAttribute(k, attrs[k]));
-  if (text != null) el.textContent = text;
-  parent.appendChild(el);
-  return el;
-}
-
 // 5D and 30D count working days, like trading days on a stock chart. 1Y is the last 12 months.
 function trendRangePoints(all, range) {
   if (range !== "1y") return all.slice(-TREND_WORKING_DAYS[range]);
@@ -808,7 +1029,6 @@ function trendRangePoints(all, range) {
   const cutoff = from.toISOString().slice(0, 10);
   return all.filter((h) => h.date >= cutoff);
 }
-
 function trendXTicks(pts, xy, range) {
   let picks;
   if (range === "1y") {
@@ -824,7 +1044,6 @@ function trendXTicks(pts, xy, range) {
   }
   return kept.map((i) => ({ x: xy[i][0], text: label(i) }));
 }
-
 // National averages from prices.js, so the trend doesn't follow the network and municipality filters.
 function renderTrend() {
   const box = $("priceTrend"), fuel = car().fuel;
@@ -837,7 +1056,7 @@ function renderTrend() {
   const range = document.querySelector('input[name="trendRange"]:checked').value;
   const pts = trendRangePoints(all, range);
   const first = pts[0], last = pts[pts.length - 1], vals = pts.map((h) => h[fuel]);
-  let text = "National average " + fmt(last[fuel], 3) + " EUR/l. " + changeWords(first[fuel], last[fuel]) + " since " + shortDate(first.date) + ".";
+  let text = "The average is " + fmt(last[fuel], 3) + ". " + changeWords(first[fuel], last[fuel]) + " since " + shortDate(first.date) + ".";
   if (range === "1y" && new Date(last.date) - new Date(first.date) < 358 * 864e5) text += " Data starts " + fmtDate(first.date) + ".";
   $("trendText").textContent = text;
 
@@ -860,13 +1079,21 @@ function renderTrend() {
   });
   const line = xy.map((p) => p.join(",")).join(" ");
   svgEl(svg, "polygon", { class: "trend-area", points: M.left + "," + bottom + " " + line + " " + (M.left + plotW) + "," + bottom });
-  svgEl(svg, "polyline", { class: "trend-line", points: line });
+  svgEl(svg, "polyline", { class: "trend-line", points: line, pathLength: 1 });
   svgEl(svg, "circle", { class: "trend-dot", cx: xy[xy.length - 1][0], cy: xy[xy.length - 1][1], r: 4 });
   trendXTicks(pts, xy, range).forEach((t) => {
     const anchor = t.x < M.left + 20 ? "start" : t.x > M.left + plotW - 20 ? "end" : "middle";
     svgEl(svg, "text", { class: "trend-xtick", x: t.x, y: H - 4, "text-anchor": anchor }, t.text);
   });
   trend = { pts, xy, fuel, width: W, cursor: svgEl(svg, "g", {}), active: -1 };
+}
+// Draws the line from left to right: when the prices open and when another range is picked.
+function drawTrendIn() {
+  const svg = $("trendChart");
+  svg.classList.remove("draw");
+  void svg.getBoundingClientRect();   // so the same animation starts again
+  svg.classList.add("draw");
+  setTimeout(() => svg.classList.remove("draw"), 1000);
 }
 
 function showTrendPoint(i) {
@@ -884,24 +1111,21 @@ function showTrendPoint(i) {
   tip.innerHTML = "";
   const b = document.createElement("b");
   b.textContent = fmtDate(p.date);
-  tip.append(b, fmt(p[trend.fuel], 3) + " EUR/l", document.createElement("br"), change);
+  tip.append(b, fmt(p[trend.fuel], 3) + " € per litre", document.createElement("br"), change);
   tip.hidden = false;
   const left = Math.max(0, Math.min(trend.width - tip.offsetWidth, at[0] - tip.offsetWidth / 2));
   tip.style.left = left + "px";
 }
-
 function hideTrendPoint() {
   if (!trend) return;
   trend.active = -1;
   trend.cursor.innerHTML = "";
   $("trendTip").hidden = true;
 }
-
 function trendPointAt(e) {
   const rect = $("trendChart").getBoundingClientRect(), plotW = trend.width - TREND_M.left - TREND_M.right;
   return Math.round((e.clientX - rect.left - TREND_M.left) / plotW * (trend.pts.length - 1));
 }
-
 function wireTrend() {
   const svg = $("trendChart");
   const onPoint = (e) => { if (trend) showTrendPoint(trendPointAt(e)); };
@@ -921,6 +1145,7 @@ function wireTrend() {
   document.querySelectorAll('input[name="trendRange"]').forEach((r) => r.addEventListener("change", () => {
     store.set("fc.trendRange", r.value);
     renderTrend();
+    drawTrendIn();
   }));
   addEventListener("resize", renderTrend);
   const saved = store.get("fc.trendRange");
@@ -930,19 +1155,15 @@ function wireTrend() {
 
 /* ----- My location in the municipality filter ----- */
 
-// The name comes first so it stays readable when a narrow phone cuts the label short.
-const myLocationLabel = () => myMuni ? myMuni + " (my location)" : "My location";
-
+const myLocationLabel = () => myMuni ? muniName(myMuni) + " (my location)" : "My location";
 // "Kauno rajono savivaldybė" (OpenStreetMap) -> "Kauno r. sav." (LEA)
 function leaMunicipality(name) {
   return name.trim().replace(/\s+miesto savivaldybė$/i, " m. sav.").replace(/\s+rajono savivaldybė$/i, " r. sav.")
     .replace(/\s+savivaldybė$/i, " sav.");
 }
-
 // Coordinates are rounded to about 100 m: enough to tell the municipality, less than an address.
 const municipalityUrl = (lat, lng) => "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=8&accept-language=lt" +
   "&lat=" + lat.toFixed(3) + "&lon=" + lng.toFixed(3);
-
 function setMyMunicipality(name, state) {
   myMuni = name;
   myMuniState = state;
@@ -952,7 +1173,6 @@ function setMyMunicipality(name, state) {
   if (option) option.textContent = myLocationLabel();
   if ($("priceMuni").value === MUNI_AUTO) applyPriceToInput();
 }
-
 async function findMyMunicipality(lat, lng) {
   try {
     const res = await fetch(municipalityUrl(lat, lng), { signal: AbortSignal.timeout(8000) });
@@ -967,52 +1187,55 @@ async function findMyMunicipality(lat, lng) {
 
 function applyPriceToInput() {
   renderTrend();
-  const c = car();
-  const note = $("priceNote"), state = $("priceState");
-  let value = null, muniMsg = "";
-  $("stationList").innerHTML = "";
-  $("stationsSummary").textContent = "Cheapest stations";
-
+  const c = car(), field = FIELD[c.fuel];
+  const least = document.querySelector('input[name="basis"]:checked').value === "min";
+  let value = null, muniMsg = "", rows = [], where = "Lithuania", note = "";
   if (lea) {
-    const field = FIELD[c.fuel], net = $("priceNetwork").value, auto = $("priceMuni").value === MUNI_AUTO;
+    const net = $("priceNetwork").value, auto = $("priceMuni").value === MUNI_AUTO;
     const inMuni = (m) => lea.stations.filter((s) => s[field] != null && (!net || s.c === net) && (!m || s.m === m));
     let muni = $("priceMuni").value;
     if (auto) {
       muni = myMuni && leaMunis.includes(myMuni) ? myMuni : "";
       if (!muni) muniMsg = (myMuni ? MUNI_NOTES.outside : MUNI_NOTES[myMuniState]) || "";
     }
-    let rows = inMuni(muni);
+    rows = inMuni(muni);
     if (auto && muni && !rows.length) {
-      muniMsg = "No station in " + muni + " matches, so all municipalities are shown.";
+      muniMsg = "No station in " + muniName(muni) + " matches, so all municipalities are shown.";
+      muni = "";
       rows = inMuni("");
     }
+    if (muni) where = muniName(muni);
+    rows.sort((a, b) => a[field] - b[field] || a.c.localeCompare(b.c));
     const age = daysOld(lea.date);
-    state.textContent = "LEA " + fmtDate(lea.date);
-    state.classList.toggle("live", age <= 3);
+    $("priceState").textContent = "Prices from " + fmtDate(lea.date) + "." +
+      (age > 3 ? " They are " + age + " days old." + (ON_WEB ? " Go online to refresh them." : " Run update_prices.py to refresh them.") : "");
     if (rows.length) {
-      const vals = rows.map((s) => s[field]);
-      const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-      const min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
-      value = document.querySelector('input[name="basis"]:checked').value === "min" ? min : avg;
-      note.textContent = rows.length + " stations match. Average " + fmt(avg, 3) + ", cheapest " + fmt(min, 3) +
-        ", highest " + fmt(max, 3) + " EUR/l. " +
-        (age > 3 ? "This data is " + age + (ON_WEB ? " days old. Go online to refresh it. " : " days old, run update_prices.py to refresh it. ") : "") + PRICE_SOURCE_LINE;
-      renderStations(rows, field);
-      $("stationsSummary").textContent = "Cheapest stations (" + Math.min(8, rows.length) + " of " + rows.length + ")";
+      const avg = rows.reduce((a, s) => a + s[field], 0) / rows.length, min = rows[0][field];
+      value = least ? min : avg;
+      note = rows.length + (rows.length === 1 ? " station" : " stations") + " in " + where + ": average " + fmt(avg, 3) +
+        ", cheapest " + fmt(min, 3) + ", highest " + fmt(rows[rows.length - 1][field], 3) + ".";
     } else {
-      note.textContent = "No station reports a " + FUELS[c.fuel] + " price for these filters. " + PRICE_SOURCE_LINE;
+      note = "No station reports a " + FUELS[c.fuel] + " price for this choice. Pick another place or network, or type a price.";
     }
   } else {
     value = PRICE_SEED[c.fuel];
-    state.textContent = "bundled";
-    state.classList.remove("live");
-    note.textContent = "prices.js was not found next to this page, so the EU bulletin average of 12 Oct 2026 is used" +
-      (value == null ? " (it has no LPG price, type one in)" : "") + "." +
-      (ON_WEB ? "" : " Run update_prices.py to get daily station prices.");
+    $("priceState").textContent = "The station prices did not load.";
+    note = "Station prices did not load, so this is the EU average for Lithuania from 12 Oct 2026" + (value == null ? ", which has no LPG price. Type one in." : ".");
   }
+  renderStations(rows, field);
+  $("cheapBox").hidden = !rows.length;
+  $("stationsSummary").textContent = "Cheapest in " + where;
+  $("priceNote").textContent = note;
   $("muniNote").textContent = muniMsg;
   $("muniNote").hidden = !muniMsg;
-  if (!priceDirty) $("price").value = value != null ? Math.round(value * 1000) / 1000 : "";
+  if (!priceDirty) {
+    $("price").value = value != null ? Math.round(value * 1000) / 1000 : "";
+    priceFrom = value == null ? "No price known" : !lea ? "EU average for Lithuania" : (least ? "Cheapest in " : "Average in ") + where;
+  }
+  homeCheapest = rows[0] || null;
+  $("cheapTitle").textContent = rows.length ? "Cheapest in " + where : "Fuel prices";
+  $("cheapSub").textContent = rows.length ? brand(rows[0].c) + ", " + rows[0].a.replace(/, \d{5}$/, "") : note;
+  $("cheapPrice").textContent = rows.length ? fmt(rows[0][field], 3) : "";
   calc();
   renderRouteStations();
 }
@@ -1027,115 +1250,369 @@ function reloadPricesFile() {
   });
 }
 
-/* ---------- Map, address search and routing (open source stack) ---------- */
+/* ---------- Map ---------- */
 
-// Map: Leaflet + OpenStreetMap tiles. Address search: Photon (OSM data). Routing: OSRM demo server,
-// or OpenRouteService when you enter a free key. All are fair-use public services.
-
-const places = {
-  origin: null,
-  dest: null
+// MapLibre draws OpenStreetMap data from OpenFreeMap (free, no key) in the app's own colours.
+// The station dots, the route and its end points are layers; the price tags are HTML so they can be buttons.
+const TILES = "https://tiles.openfreemap.org/planet";
+const LITHUANIA = [[20.9, 53.9], [26.9, 56.45]];
+const EMPTY = { type: "FeatureCollection", features: [] };
+const MAP_COLOURS = {
+  light: { land: "#f7f2ed", forest: "#e4e5d6", urban: "#ecdfdb", water: "#c3d8df", road: "#ffffff", main: "#ffffff", building: "#e3d3ce", border: "#c9b3ac",
+    town: "#7b6a63", ink: "#33190f", accent: "#6e3526", dot: "#b98f84", float: "#ffffff" },
+  dark: { land: "#0e0f0e", forest: "#161a15", urban: "#1e1f1d", water: "#1f3a45", road: "#2a2c29", main: "#3d403b", building: "#282a26", border: "#4a4e46",
+    town: "#969b8f", ink: "#f5f7f0", accent: "#c4f14d", dot: "#7c8a55", float: "#2a2c28" }
 };
-let map = null, routeLine = null, pinLayer = null, stationLayer = null;
+const FONT = ["Instrument Sans Medium", "Instrument Sans"], FONT_BOLD = ["Instrument Sans Bold", "Instrument Sans"];   // drawn from the page's font
+const mapData = { stations: EMPTY, route: EMPTY, ends: EMPTY, me: EMPTY };
+let map = null, mapReady = false, mapFailed = false;
+let tags = new Map();   // what is on the map now: key -> MapLibre marker holding a price tag
+let routeDrawn = 1;     // how much of the route line shows, 0 to 1, while it draws itself
+let stopReveal = null;
+let meShown = false;
 
-function showMapNote(text) { const n = $("mapNote"); n.textContent = text; n.hidden = !text; }
+const isDark = () => document.documentElement.getAttribute("data-theme") === "dark";
 
-// Offline note and the "map library did not load" note share the one box. Going online clears only the offline one.
-const OFFLINE_NOTE = "You're offline. The map and new routes need a connection. Saved trips and prices still work.";
-const MAP_LIB_NOTE = "The map library did not load. Check your connection and reload.";
-function syncOfflineNote() {
-  if (!window.L) { showMapNote(navigator.onLine === false ? OFFLINE_NOTE : MAP_LIB_NOTE); return; }
-  if (navigator.onLine === false) showMapNote(OFFLINE_NOTE);
-  else if ($("mapNote").textContent === OFFLINE_NOTE) showMapNote("");
+function mapStyle() {
+  const c = MAP_COLOURS[isDark() ? "dark" : "light"];
+  const width = (...stops) => ["interpolate", ["exponential", 1.4], ["zoom"], ...stops];
+  const cls = (...names) => ["match", ["get", "class"], names, true, false];
+  const road = (id, classes, colour, widths, minzoom) => ({
+    id, type: "line", source: "osm", "source-layer": "transportation", minzoom: minzoom || 0, filter: cls(...classes),
+    layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": colour, "line-width": width(...widths) }
+  });
+  const place = (id, name, minzoom, size, font, colour) => ({
+    id, type: "symbol", source: "osm", "source-layer": "place", minzoom,
+    filter: ["all", cls(name), ["!", ["in", ["get", "name"], ["literal", mapData.ends.features.map((f) => f.properties.name)]]]],
+    layout: { "text-field": ["coalesce", ["get", "name:latin"], ["get", "name"]], "text-font": font, "text-size": ["interpolate", ["linear"], ["zoom"], ...size],
+      "text-max-width": 8, "symbol-sort-key": ["coalesce", ["get", "rank"], 99], "text-padding": 6,
+      "text-variable-anchor": ["center", "top", "bottom"], "text-radial-offset": 1 },
+    paint: { "text-color": colour, "text-halo-color": c.land, "text-halo-width": 1.6 }
+  });
+  const app = (id) => ({ type: "geojson", data: mapData[id] });
+  return {
+    version: 8,
+    sources: { osm: { type: "vector", url: TILES }, stations: app("stations"), route: Object.assign(app("route"), { lineMetrics: true }), ends: app("ends"), me: app("me") },
+    layers: [
+      { id: "land", type: "background", paint: { "background-color": c.land } },
+      { id: "forest", type: "fill", source: "osm", "source-layer": "landcover", filter: cls("wood"), paint: { "fill-color": c.forest, "fill-antialias": false } },
+      { id: "park", type: "fill", source: "osm", "source-layer": "landcover", minzoom: 11, filter: ["==", ["get", "subclass"], "park"], paint: { "fill-color": c.forest } },
+      { id: "urban", type: "fill", source: "osm", "source-layer": "landuse", filter: cls("residential", "commercial", "industrial", "retail"), paint: { "fill-color": c.urban, "fill-antialias": false } },
+      { id: "river", type: "line", source: "osm", "source-layer": "waterway", paint: { "line-color": c.water, "line-width": width(7, .6, 12, 2, 16, 6) } },
+      { id: "water", type: "fill", source: "osm", "source-layer": "water", paint: { "fill-color": c.water } },
+      { id: "building", type: "fill", source: "osm", "source-layer": "building", minzoom: 14, paint: { "fill-color": c.building, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 15, 1] } },
+      { id: "border", type: "line", source: "osm", "source-layer": "boundary", filter: ["all", ["==", ["get", "admin_level"], 2], ["!=", ["get", "maritime"], 1]],
+        paint: { "line-color": c.border, "line-width": 1.2, "line-dasharray": [4, 3] } },
+      road("path", ["path"], c.road, [14, .6, 17, 2], 15),
+      road("minor", ["minor", "service", "track"], c.road, [12, .5, 14, 2, 17, 11], 12),
+      road("tertiary", ["tertiary"], c.road, [10, .9, 13, 3.2, 17, 15], 9),
+      road("secondary", ["secondary"], c.road, [8, .8, 10, 2, 13, 4.6, 17, 18], 8),
+      road("primary", ["primary"], c.main, [6, .8, 8, 1.5, 10, 3.2, 13, 6, 17, 21]),
+      road("motorway", ["motorway", "trunk"], c.main, [5, .9, 8, 2.4, 10, 4.4, 13, 7.5, 17, 24]),
+      { id: "rail", type: "line", source: "osm", "source-layer": "transportation", minzoom: 11, filter: cls("rail"), paint: { "line-color": c.border, "line-width": .8, "line-opacity": .6 } },
+      { id: "route-edge", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": c.land, "line-width": width(6, 9, 12, 12, 17, 18), ...drawnPart(c.land) } },
+      { id: "route-line", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": c.accent, "line-width": width(6, 5, 12, 7, 17, 11), ...drawnPart(c.accent) } },
+      { id: "stations", type: "circle", source: "stations", paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 1.6, 9, 3, 12, 4.5, 16, 7], "circle-color": c.float, "circle-stroke-color": c.dot,
+        "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 6, 1.2, 10, 2, 16, 3], "circle-opacity": stationsShown(), "circle-stroke-opacity": stationsShown() } },
+      { id: "street-name", type: "symbol", source: "osm", "source-layer": "transportation_name", minzoom: 13.5, filter: cls("primary", "secondary", "tertiary", "minor", "trunk"),
+        layout: { "symbol-placement": "line", "text-field": ["coalesce", ["get", "name:latin"], ["get", "name"]], "text-font": FONT, "text-size": 12 },
+        paint: { "text-color": c.town, "text-halo-color": c.land, "text-halo-width": 1.6 } },
+      { id: "road-number", type: "symbol", source: "osm", "source-layer": "transportation_name", minzoom: 8, maxzoom: 14, filter: ["all", cls("motorway", "trunk", "primary"), ["has", "ref"]],
+        layout: { "symbol-placement": "line", "symbol-spacing": 420, "text-rotation-alignment": "viewport", "text-field": ["slice", ["get", "ref"], 0, ["case", ["in", ";", ["get", "ref"]], ["index-of", ";", ["get", "ref"]], 9]], "text-font": FONT, "text-size": 11, "text-padding": 20 },
+        paint: { "text-color": c.town, "text-halo-color": c.land, "text-halo-width": 2 } },
+      place("village", "village", 10.5, [10, 12, 14, 15], FONT, c.town),
+      place("town", "town", 7, [7, 12, 12, 17], FONT, c.town),
+      place("city", "city", 5, [5, 13, 10, 18, 13, 22], FONT_BOLD, c.ink),
+      { id: "me-area", type: "circle", source: "me", paint: { "circle-radius": meShown ? 28 : 0, "circle-radius-transition": { duration: 700 }, "circle-color": c.accent, "circle-opacity": .16 } },
+      { id: "me", type: "circle", source: "me", paint: { "circle-radius": 8, "circle-color": c.accent, "circle-stroke-color": c.float, "circle-stroke-width": 3.5 } },
+      // invisible text that keeps town names off the route and the dot
+      { id: "route-space", type: "symbol", source: "route", layout: { "symbol-placement": "line", "symbol-spacing": 10, "text-field": "o", "text-font": FONT, "text-size": 9,
+        "text-padding": 1, "text-allow-overlap": true, "text-rotation-alignment": "viewport" }, paint: { "text-opacity": 0 } },
+      { id: "me-space", type: "symbol", source: "me", layout: { "text-field": "mm", "text-font": FONT, "text-size": 22 }, paint: { "text-opacity": 0 } },
+      { id: "ends", type: "circle", source: "ends", filter: ["!", ["get", "last"]], paint: { "circle-radius": ["case", ["get", "via"], 4.5, 7.5], "circle-color": c.float, "circle-stroke-color": c.accent, "circle-stroke-width": ["case", ["get", "via"], 3, 5] } },
+      { id: "finish", type: "circle", source: "ends", filter: ["get", "last"], paint: { ...finishSize(), "circle-color": c.float, "circle-stroke-color": c.accent } },
+      { id: "end-names", type: "symbol", source: "ends", filter: ["!", ["get", "via"]],
+        layout: { "text-field": ["get", "name"], "text-font": FONT_BOLD, "text-size": 18, "text-variable-anchor": ["top", "bottom", "right", "left"], "text-radial-offset": .95, "text-max-width": 9, "text-allow-overlap": false },
+        paint: { "text-color": c.ink, "text-halo-color": c.land, "text-halo-width": 2.4 } }
+    ]
+  };
 }
-addEventListener("offline", syncOfflineNote);
+
+// The parts of the style that change while a route draws itself.
+const drawnPart = (colour) => routeDrawn < 1 ? { "line-gradient": ["step", ["line-progress"], colour, routeDrawn, "rgba(0, 0, 0, 0)"] } : {};
+const stationsShown = () => routeDrawn < .5 ? 0 : 1;
+const finishSize = () => routeDrawn < 1 ? { "circle-radius": 0, "circle-stroke-width": 0 } : { "circle-radius": 7.5, "circle-stroke-width": 5 };
+
+function syncDrawn() {
+  const c = MAP_COLOURS[isDark() ? "dark" : "light"];
+  [["route-edge", c.land], ["route-line", c.accent]].forEach(([id, colour]) => map.setPaintProperty(id, "line-gradient", drawnPart(colour)["line-gradient"]));
+  ["circle-opacity", "circle-stroke-opacity"].forEach((k) => map.setPaintProperty("stations", k, stationsShown()));
+  Object.entries(finishSize()).forEach(([k, v]) => map.setPaintProperty("finish", k, v));
+}
+
+// The trip arrives: the line runs from start to finish, then the stations and prices appear. The cost counts up with it.
+function revealTrip(fromStart) {
+  if (stopReveal) { stopReveal(); stopReveal = null; }
+  if (fromStart && !STILL.matches) {
+    [[$("rCost"), euro], [$("rLitres"), (n) => fmt(n, 1) + " litres"]].forEach(([e, format]) => count(e, counters.get(e).target, format, true));
+    $("gaugeFill").animate([{ width: 0 }, {}], { duration: 900, easing: "cubic-bezier(.6, 0, .2, 1)" });
+    $("rsRecommend").animate([{ opacity: 0, transform: "translateY(16px) scale(.97)" }, { opacity: 1, transform: "none" }],
+      { duration: 420, delay: 380, easing: "cubic-bezier(.3, 1.25, .5, 1)", fill: "backwards" });
+  }
+  if (routeDrawn === 1) return;
+  stopReveal = tween(1200, (t) => {
+    routeDrawn = t;
+    if (mapReady) syncDrawn();
+    if (t === 1) { stopReveal = null; drawTags(); }
+  });
+}
+
+function setMapData(id, features) {
+  mapData[id] = { type: "FeatureCollection", features };
+  const source = mapReady && map.getSource(id);
+  if (source) source.setData(mapData[id]);
+}
+function showMe() {   // the area around you grows out of the dot
+  if (!myPlace || !mapReady || meShown) return;
+  meShown = true;
+  map.setPaintProperty("me-area", "circle-radius", 28);
+}
+const point = (lat, lng, properties) => ({ type: "Feature", properties: properties || {}, geometry: { type: "Point", coordinates: [lng, lat] } });
+
+const OFFLINE_NOTE = "You're offline. The map and new routes need a connection. Saved trips and prices still work.";
+const MAP_LIB_NOTE = "The map did not load. Check your connection and reload. You can still plan trips.";
+const MAP_TILE_NOTE = "The map background isn't loading right now. Everything else works.";
+function syncMapNote() {
+  const text = navigator.onLine === false ? OFFLINE_NOTE : !map ? MAP_LIB_NOTE : mapFailed ? MAP_TILE_NOTE : "";
+  $("mapNote").textContent = text;
+  $("mapNote").hidden = !text;
+}
+addEventListener("offline", syncMapNote);
 addEventListener("online", () => {
-  syncOfflineNote();
-  if (tileLayer) tileLayer.redraw();   // Leaflet doesn't retry tiles that failed while offline
+  if (map && mapFailed) { mapFailed = false; map.setStyle(mapStyle(), { diff: false }); }
+  syncMapNote();
 });
 
-function initMap() {
-  if (!window.L) { showMapNote(MAP_LIB_NOTE); syncOfflineNote(); return; }
-  map = L.map("map").setView([55.17, 23.9], 7);
-  pinLayer = L.layerGroup().addTo(map);
-  stationLayer = L.layerGroup().addTo(map);
-  applyMapTheme();
-  drawPins(true);
-}
-
-// Tiles follow the page theme: CARTO light_all / dark_all. OpenStreetMap's own tile server needs a Referer.
-// A page opened from a file has none, and gets an "Access blocked" picture back instead of tiles, so those
-// pages always use CARTO (same OSM data). On http(s) pages the light theme tries OpenStreetMap first and
-// falls back to CARTO on error; OpenStreetMap has no dark style, so the dark theme uses CARTO dark_all.
-// CARTO's keyless tiles only show an "API key required" picture, so without a key (the GitHub Pages copy)
-// both themes use OpenStreetMap, and the dark theme darkens its tiles with a CSS filter (.osm-dark).
-const MAP_CREDIT = "&copy; OpenStreetMap contributors";
-let tileLayer = null, osmFailed = false;
-const cartoUrl = (style) => CARTO_KEY
-  ? "https://basemaps.cartocdn.com/rastertiles/" + style + "/{z}/{x}/{y}.png?key=" + encodeURIComponent(CARTO_KEY)
-  : "https://basemaps.cartocdn.com/" + style + "/{z}/{x}/{y}.png";
-const isDark = () => document.documentElement.getAttribute("data-theme") === "dark";
-const accentColor = () => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#1c4fa1";
-
-function applyMapTheme() {
-  if (!map) return;
-  if (tileLayer) map.removeLayer(tileLayer);
-  const web = location.protocol === "http:" || location.protocol === "https:";
-  const useOsm = web && (!isDark() || !CARTO_KEY) && !osmFailed;
-  map.getContainer().classList.toggle("osm-dark", useOsm && isDark());
-  if (useOsm) {
-    const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19, referrerPolicy: "origin", attribution: MAP_CREDIT
-    });
-    osm.on("tileerror", () => {
-      if (osmFailed || tileLayer !== osm) return;
-      osmFailed = true;
-      applyMapTheme();
-    });
-    tileLayer = osm;
-  } else {
-    tileLayer = L.tileLayer(cartoUrl(isDark() ? "dark_all" : "light_all"), {
-      maxZoom: 19, attribution: MAP_CREDIT + " &copy; CARTO"
-    });
+async function initMap() {
+  if (!window.maplibregl) { syncMapNote(); return; }
+  // The labels are drawn with the page's font, so it has to be there first. Lithuanian letters are a separate file.
+  if (document.fonts && document.fonts.load) {
+    const fonts = ["500", "700"].map((w) => document.fonts.load(w + ' 16px "Instrument Sans"', "Aąčęėįšųūž"));
+    await Promise.race([Promise.all(fonts).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
   }
-  tileLayer.addTo(map);
-  tileLayer.bringToBack();
-  if (routeLine) routeLine.setStyle({ color: accentColor() });
+  try {
+    map = new maplibregl.Map({
+      container: "map", style: mapStyle(), bounds: LITHUANIA, fitBoundsOptions: { padding: mapPadding() }, maxZoom: 18, minZoom: 4,
+      attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false
+    });
+  } catch (e) { map = null; syncMapNote(); return; }   // no WebGL
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+  map.getCanvas().setAttribute("aria-label", "Map of fuel stations");
+  map.on("style.load", () => {
+    mapReady = true;
+    showMe();
+    Object.keys(mapData).forEach((id) => { const s = map.getSource(id); if (s) s.setData(mapData[id]); });
+  });
+  map.on("error", (e) => { if (e.sourceId === "osm" || /openfreemap/.test(String((e.error || {}).url || (e.error || {}).message))) { mapFailed = true; syncMapNote(); } });
+  map.on("data", (e) => { if (mapFailed && e.sourceId === "osm" && e.tile) { mapFailed = false; syncMapNote(); } });
+  map.on("moveend", drawTags);
+  map.on("idle", drawTags);   // the town names are in place now, so the tags can keep off them
+  map.on("click", (e) => {
+    const near = stationAt(e.point);
+    if (near) openStation(near);
+    else if (view === "station") back();
+    else if (snap === "full") setSnap("mid");
+  });
+  map.on("mousemove", (e) => { map.getCanvas().style.cursor = stationAt(e.point) ? "pointer" : ""; });
+  fitMap(true);
+  drawTags();
+  syncMapNote();
 }
 
-const stops = [];            // extra stops between From and To: { id, place, input, row, labelText }
-const MAX_STOPS = 8;
-let stopSeq = 0;
-let routeCoords = null;      // the calculated route as [lat, lng] points, or null when there is no route to measure against
-let routeItems = [];         // stations along the route in the chosen order (RouteStations.corridor items)
-let routeRecommendation = null;   // RouteStations.recommend result for routeItems
-let lastRoute = null;        // { legs: [{ meters, seconds, split }], names: [...] } from the last calculated route
+// The part of the map that nothing covers.
+function mapPadding() {
+  const W = innerWidth, H = innerHeight;
+  if (WIDE.matches) return { top: 60, right: 90, bottom: 60, left: Math.min($("sheet").getBoundingClientRect().right + 60, W * .6) };
+  const m = measureSheet(), bottom = Math.min(m.mid, H * .62) + 30, top = Math.min($("top").offsetHeight + 60, H - bottom - 80);
+  const side = Math.min(84, 40 + Math.max(0, ...mapData.ends.features.map((f) => f.properties.name.length - 7)) * 4);   // room for the names of the end points
+  return { top: Math.max(20, top), right: side, bottom, left: side };
+}
 
-const pinLetter = (i) => String.fromCharCode(65 + i);
+// Shows the whole route, or the area around you, or all of Lithuania.
+function fitMap(jump) {
+  if (!map) return;
+  const opts = { padding: mapPadding(), maxZoom: 14, duration: jump ? 0 : 1000 };
+  const pts = routeCoords || (trip ? trip.points.filter(hasCoords).map((p) => [p.lat, p.lng]) : []);
+  if (pts.length) {
+    let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+    pts.forEach(([lat, lng]) => { w = Math.min(w, lng); e = Math.max(e, lng); s = Math.min(s, lat); n = Math.max(n, lat); });
+    map.fitBounds([[w, s], [e, n]], opts);
+  } else if (myPlace) map.fitBounds([[myPlace.lng - .09, myPlace.lat - .045], [myPlace.lng + .09, myPlace.lat + .045]], opts);
+  else map.fitBounds(LITHUANIA, opts);
+}
+
+/* ----- Stations on the map ----- */
+
+let mapStations = [];   // what the dots show: [{ station, price }]
+
+function drawStationDots() {
+  const field = FIELD[car().fuel], net = $("priceNetwork").value;
+  mapStations = routeCoords ? routeItems
+    : lea ? lea.stations.filter((s) => s.g && s[field] != null && (!net || s.c === net)).map((s) => ({ station: s, price: s[field] })) : [];
+  setMapData("stations", mapStations.map((it) => point(it.station.g[0], it.station.g[1])));
+  drawTags();
+}
+
+function stationAt(p) {
+  let best = null, bestD = 18;   // px
+  mapStations.forEach((it) => {
+    const q = map.project([it.station.g[1], it.station.g[0]]), d = Math.hypot(q.x - p.x, q.y - p.y);
+    if (d < bestD) { bestD = d; best = it.station; }
+  });
+  return best;
+}
+
+// Prices go on the cheapest stations in view, as many as fit without touching each other, the dots of other
+// tags, or the end points. The recommended (or cheapest) station comes first, after the one that is open.
+const TAG_PLACES = [[0, -36], [30, -32], [-30, -32], [0, 36], [32, 30], [-32, 30], [52, 0], [-52, 0]];
+function drawTags() {
+  if (!map) return;
+  const found = placeTags(), next = new Map();
+  found.forEach((t) => {
+    const key = JSON.stringify([t.s.g, t.at, t.big, t.open, t.price]);
+    next.set(key, tags.get(key) || tagMarker(t, next.size));
+  });
+  tags.forEach((m, key) => {
+    if (next.has(key)) return;
+    if (STILL.matches) { m.remove(); return; }
+    m.getElement().firstChild.classList.add("gone");
+    setTimeout(() => m.remove(), 150);
+  });
+  tags = next;
+}
+
+function tagMarker(t, i) {
+  const box = el("div", "tag" + (t.big ? " best" : "") + (t.open ? " picked" : "")), svg = document.createElementNS(SVG_NS, "svg");
+  box.style.setProperty("--d", i * 45 + "ms");   // one after the other, the best first
+  svgEl(svg, "line", { x1: 0, y1: 0, x2: t.at[0], y2: t.at[1] });
+  svgEl(svg, "circle", { cx: 0, cy: 0, r: t.big ? 6 : 4.5 });
+  const b = el("button", "", fmt(t.price, 3));
+  b.type = "button"; b.tabIndex = -1;   // the station lists are the keyboard way in
+  b.setAttribute("aria-label", brand(t.s.c) + ", " + t.s.a + ", " + fmt(t.price, 3) + " euros per litre");
+  b.style.left = t.at[0] + "px"; b.style.top = t.at[1] + "px";
+  b.addEventListener("click", (e) => { e.stopPropagation(); openStation(t.s); });
+  box.append(svg, b);
+  const holder = el("div");
+  holder.append(box);
+  holder.style.zIndex = t.big || t.open ? 3 : 1;
+  return new maplibregl.Marker({ element: holder, anchor: "top-left" }).setLngLat([t.s.g[1], t.s.g[0]]).addTo(map);
+}
+
+function placeTags() {
+  const found = [];
+  if (!mapStations.length || routeDrawn < 1) return found;
+  const pad = mapPadding(), W = innerWidth, H = innerHeight;
+  const area = { l: WIDE.matches ? pad.left - 50 : 6, r: W - 6, t: WIDE.matches ? 10 : $("top").offsetHeight + 20, b: WIDE.matches ? H - 30 : H - (pad.bottom - 30) - 24 };
+  const best = routeCoords ? routeRecommendation && routeRecommendation.item.station : homeCheapest;
+  const open = view === "station" && shownStation ? shownStation.station : null;
+  const inView = mapStations.map((it) => {
+    const q = map.project([it.station.g[1], it.station.g[0]]);
+    return { it, x: q.x, y: q.y };
+  }).filter((c) => c.x > area.l && c.x < area.r && c.y > area.t && c.y < area.b);
+  const order = (c) => c.it.station === open ? -2 : c.it.station === best ? -1 : c.it.price;
+  inView.sort((a, b) => order(a) - order(b));
+  const boxes = mapData.ends.features.filter((f) => !f.properties.via).map((f) => {
+    const q = map.project(f.geometry.coordinates), w = f.properties.name.length * 5 + 6;
+    return [q.x - w, q.y - 14, q.x + w, q.y + 40];
+  });
+  if (myPlace) {
+    const q = map.project([myPlace.lng, myPlace.lat]);
+    boxes.push([q.x - 12, q.y - 12, q.x + 12, q.y + 12]);
+  }
+  const names = mapReady && map.getLayer("town") ? map.queryRenderedFeatures({ layers: ["town", "city"] }).map((f) => {
+    const q = map.project(f.geometry.coordinates), w = String(f.properties.name || "").length * 4 + 4;
+    return [q.x - w, q.y - 24, q.x + w, q.y + 24];
+  }) : [];
+  const hits = (a, list) => list.some((b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]);
+  const ends = mapData.ends.features.map((f) => map.project(f.geometry.coordinates)), spread = [];
+  for (const c of inView) {
+    if (found.length >= 7) break;
+    const s = c.it.station, big = s === best, first = s === open || big;
+    if (!first && ends.some((p) => Math.hypot(p.x - c.x, p.y - c.y) < 18)) continue;
+    if (!first && spread.some((p) => Math.hypot(p.x - c.x, p.y - c.y) < 62)) continue;
+    const w = big ? 37 : 31, h = big ? 19 : 16;
+    const box = ([dx, dy]) => [c.x + dx - w, c.y + dy - h, c.x + dx + w, c.y + dy + h];
+    const inside = TAG_PLACES.map(([dx, dy]) => big ? [dx * 1.15, dy * 1.15] : [dx, dy]).filter((p) => {
+      const b = box(p);
+      return b[0] > area.l && b[2] < area.r && b[1] > area.t && b[3] < area.b;
+    });
+    const free = inside.filter((p) => !hits(box(p), boxes));
+    const at = free.find((p) => !hits(box(p), names)) || free[0] || (first && inside[0]);
+    if (!at) continue;
+    boxes.push(box(at), [c.x - 7, c.y - 7, c.x + 7, c.y + 7]);
+    spread.push(c);
+    found.push({ s, at, big, open: s === open, price: c.it.price });
+  }
+  return found;
+}
+
+/* ----- One station ----- */
+
+const stopFor = (s) => stops.find((st) => st.place && s.g && st.place.lat === s.g[0] && st.place.lng === s.g[1]);
+
+function openStation(s) {
+  const item = routeItems.find((it) => it.station === s) || null, price = s[FIELD[car().fuel]];
+  shownStation = { station: s, price, item };
+  $("stName").textContent = brand(s.c);
+  $("stPrice").textContent = fmt(price, 3);
+  $("stFuel").textContent = "€ per litre";
+  $("stDate").textContent = FUELS[car().fuel] + ", " + shortDate(lea.date);
+  $("stAddr").textContent = s.a;
+  $("stWhere").textContent = item ? "At " + fmt(item.alongKm, 0) + " km, about " + fmt(item.offKm, 1) + " km off your route" : "";
+  $("stWhere").hidden = !item;
+  $("stGo").hidden = !s.g;
+  $("stGo").textContent = !routeCoords ? "Go here" : stopFor(s) ? "Remove stop" : "Add stop";
+  $("stMsg").textContent = "";
+  $("stUse").textContent = "Use this price";
+  if (view === "station") enter("station"); else go("station");
+  if (map && s.g) {
+    const p = map.project([s.g[1], s.g[0]]), pad = mapPadding();
+    const hidden = p.x < pad.left || p.x > innerWidth - pad.right || p.y < pad.top || p.y > innerHeight - pad.bottom;
+    if (hidden) map.easeTo({ center: [s.g[1], s.g[0]], zoom: Math.max(map.getZoom(), 11), offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2] });
+  }
+  drawTags();
+}
+function pickStation(next) {
+  if (!shownStation && !next) return;
+  shownStation = next;
+  drawTags();
+}
+
+$("stGo").addEventListener("click", () => {
+  const { station: s, item } = shownStation;
+  if (routeCoords) { toggleStationStop(item, $("stMsg")); return; }
+  places.dest = stationPlace(s);
+  $("dest").value = places.dest.label;
+  if (places.origin || $("origin").value.trim()) calculateRoute().then((ok) => { if (!ok && view === "station") $("stMsg").textContent = $("routeMsg").textContent; });
+  else openSearch("origin");
+});
+$("stUse").addEventListener("click", () => {
+  $("price").value = shownStation.price;
+  priceDirty = true;
+  priceFrom = "Price at " + brand(shownStation.station.c);
+  calc();
+  $("stUse").textContent = "Price in use";
+});
+
+/* ---------- Address search and routing (public OpenStreetMap services) ---------- */
+
 const shortName = (label) => (label || "").split(",")[0].trim() || "?";
-
 function fmtDuration(seconds) {
   const mins = Math.round(seconds / 60);
   return mins < 60 ? mins + " min" : Math.floor(mins / 60) + " h " + String(mins % 60).padStart(2, "0") + " min";
 }
-
-function pinIcon(text) { return L.divIcon({ className: "pin", html: text, iconSize: [26, 26], iconAnchor: [13, 13] }); }
-
-function drawPins(fit) {
-  if (!map) return;
-  pinLayer.clearLayers();
-  const pts = [places.origin].concat(stops.map((s) => s.place), [places.dest]).filter(Boolean);
-  pts.forEach((p, i) => L.marker([p.lat, p.lng], { icon: pinIcon(pinLetter(i)), keyboard: false }).addTo(pinLayer));
-  if (fit && pts.length > 1) map.fitBounds(pts.map((p) => [p.lat, p.lng]), { padding: [40, 40] });
-  else if (fit && pts.length === 1) map.setView([pts[0].lat, pts[0].lng], 11);
-}
-
-function placesChanged() {
-  clearRouteStations();   // the route line no longer matches the places
-  drawPins(true);
-  if (lastRoute) $("distHint").textContent = "Places changed. Calculate the route again to update the distance.";
-}
-
 // fetch() with a time limit, so a slow free server cannot leave the app waiting for a minute.
 async function fetchWithTimeout(url, opts, ms, what) {
   const ctl = new AbortController();
@@ -1149,7 +1626,6 @@ async function fetchWithTimeout(url, opts, ms, what) {
     clearTimeout(t);
   }
 }
-
 async function photon(q, limit, ms) {
   const url = "https://photon.komoot.io/api/?q=" + encodeURIComponent(q) + "&limit=" + limit + "&lang=en&lat=55.17&lon=23.9";
   const res = await fetchWithTimeout(url, null, ms || 5000, "The address search");
@@ -1159,7 +1635,6 @@ async function photon(q, limit, ms) {
     lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], label: photonLabel(f.properties || {})
   }));
 }
-
 // Fallback geocoder. Its usage policy allows single lookups like this, but not search-as-you-type.
 async function nominatim(q) {
   const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=en&q=" + encodeURIComponent(q);
@@ -1171,13 +1646,11 @@ async function nominatim(q) {
     label: (d.display_name || q).split(", ").filter((x, i, a) => i < 2 || i === a.length - 1).join(", ")
   }));
 }
-
 function photonLabel(p) {
   const street = [p.street, p.housenumber].filter(Boolean).join(" ");
   const parts = [p.name && p.name !== p.street ? p.name : null, street, p.city || p.town || p.village || p.county, p.country].filter(Boolean);
   return Array.from(new Set(parts)).join(", ");
 }
-
 // Address suggestions for one input. The chosen place is stored in holder[prop].
 function wireSuggest(input, list, holder, prop, onPick) {
   let timer = null, seq = 0, closeTimer = null;
@@ -1235,14 +1708,12 @@ function wireSuggest(input, list, holder, prop, onPick) {
 /* ----- Current location ----- */
 
 const LOCATION_LABEL = "My location";
-
 // Street and town only: the nearest point Photon knows is often a business, which isn't where you are.
 function locationLabel(p) {
   const street = [p.street, p.housenumber].filter(Boolean).join(" ");
   const parts = [street, p.city || p.town || p.village || p.county, p.country].filter(Boolean);
   return Array.from(new Set(parts)).join(", ") || p.name || LOCATION_LABEL;
 }
-
 async function reverseLookup(lat, lng) {
   const res = await fetch("https://photon.komoot.io/reverse?lat=" + lat + "&lon=" + lng + "&lang=en", { signal: AbortSignal.timeout(5000) });
   if (!res.ok) throw new Error("Address lookup failed (HTTP " + res.status + ").");
@@ -1250,12 +1721,17 @@ async function reverseLookup(lat, lng) {
   return locationLabel(((data.features || [])[0] || {}).properties || {});
 }
 
-function locationMessage(text) { const m = $("locMsg"); m.textContent = text; m.hidden = !text; }
+function locationMessage(text) {
+  $("locMsg").textContent = text; $("locMsg").hidden = !text;
+  if (view === "search" || !text) return;
+  $("mapNote").textContent = text; $("mapNote").hidden = false;
+  setTimeout(syncMapNote, 6000);
+}
 
-// asked = the Use my location button. On opening the app (asked = false) a refusal stays quiet.
+// asked = the person pressed a button for it. On opening the app (asked = false) a refusal stays quiet.
 // fillFrom = also put the location in From; the municipality filter asks without it.
 function useMyLocation(asked, fillFrom) {
-  const input = $("origin"), btn = $("useLocation"), startValue = input.value;
+  const input = $("origin"), buttons = [$("useLocation"), $("locate")], startValue = input.value;
   const stillWanted = () => fillFrom && input.value === startValue;
   if (!navigator.geolocation) {
     if (asked) locationMessage("This browser can't share your location. Type your address instead.");
@@ -1263,21 +1739,25 @@ function useMyLocation(asked, fillFrom) {
     return;
   }
   if (fillFrom) locationMessage("");
-  btn.disabled = asked;
+  buttons.forEach((b) => { b.disabled = asked; });
+  const done = () => buttons.forEach((b) => { b.disabled = false; });
   navigator.geolocation.getCurrentPosition(async (pos) => {
     store.set("fc.locationDenied", null);
     const lat = pos.coords.latitude, lng = pos.coords.longitude;
+    myPlace = { lat, lng, label: LOCATION_LABEL };
+    setMapData("me", [point(lat, lng)]);
+    showMe();
+    if (!trip && (view === "home" || view === "search")) fitMap();
     findMyMunicipality(lat, lng);
-    if (!stillWanted()) { btn.disabled = false; return; }
     let label = LOCATION_LABEL;
     try { label = await reverseLookup(lat, lng); } catch (e) { /* the coordinates are enough to route */ }
-    btn.disabled = false;
+    done();
+    myPlace = { lat, lng, label };
     if (!stillWanted()) return;
-    places.origin = { lat, lng, label };
+    places.origin = myPlace;
     input.value = label;
-    placesChanged();
   }, (err) => {
-    btn.disabled = false;
+    done();
     if (err.code === 1) { store.set("fc.locationDenied", true); setMyMunicipality(null, "blocked"); }
     else if (!myMuni) setMyMunicipality(null, "failed");
     if (asked) locationMessage(err.code === 1
@@ -1311,41 +1791,52 @@ function renumberStops() {
 
 function addStop(focus) {
   if (stops.length >= MAX_STOPS) return;
-  const id = "stop" + (++stopSeq);
-  const stop = { id, place: null };
-
-  const row = document.createElement("div"); row.className = "stoprow";
-  const field = document.createElement("div"); field.className = "field";
-  const label = document.createElement("label"); label.setAttribute("for", id + "In");
-  const labelText = document.createElement("span");
-  const input = document.createElement("input");
-  input.id = id + "In"; input.type = "text"; input.autocomplete = "off"; input.placeholder = "Town, address or place";
+  const id = "stop" + (++stopSeq), stop = { id, place: null };
+  const row = el("div", "stoprow"), field = el("div", "field"), label = el("label", "f"), labelText = el("span"), input = el("input");
+  label.htmlFor = input.id = id + "In";
+  input.type = "text"; input.autocomplete = "off"; input.placeholder = "Town, address or place"; input.enterKeyHint = "search";
   input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list");
   input.setAttribute("aria-expanded", "false"); input.setAttribute("aria-controls", id + "List");
   label.append(labelText, input);
-  const list = document.createElement("ul"); list.className = "sugg"; list.id = id + "List";
-  list.setAttribute("role", "listbox"); list.hidden = true;
+  const list = el("ul", "sugg");
+  list.id = id + "List"; list.setAttribute("role", "listbox"); list.setAttribute("aria-label", "Suggestions"); list.hidden = true;
   field.append(label, list);
-  const rm = document.createElement("button");
-  rm.type = "button"; rm.className = "x"; rm.textContent = "×"; rm.setAttribute("aria-label", "Remove this stop");
+  const rm = el("button", "x");
+  rm.type = "button"; rm.append(icon("M6 6l12 12M18 6L6 18")); rm.setAttribute("aria-label", "Remove this stop");
   row.append(field, rm);
-
-  stop.row = row; stop.input = input; stop.labelText = labelText;
+  Object.assign(stop, { row, input, labelText });
   stops.push(stop);
   $("stops").appendChild(row);
-
   // registered before wireSuggest so it still sees aria-activedescendant when Enter picks a suggestion
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !input.hasAttribute("aria-activedescendant")) calculateRoute(); });
-  wireSuggest(input, list, stop, "place", placesChanged);
-  rm.addEventListener("click", () => {
-    stops.splice(stops.indexOf(stop), 1);
-    row.remove();
-    renumberStops();
-    placesChanged();
-  });
+  wireSuggest(input, list, stop, "place", placePicked);
+  rm.addEventListener("click", () => { removeStop(stop); });
   renumberStops();
   if (focus !== false) input.focus();
   return stop;
+}
+function removeStop(stop) {
+  stops.splice(stops.indexOf(stop), 1);
+  stop.row.remove();
+  renumberStops();
+}
+function addStopAt(index, place) {
+  const stop = addStop(false);
+  if (!stop) return null;
+  stops.pop();
+  stops.splice(index, 0, stop);
+  const next = stops[index + 1];
+  $("stops").insertBefore(stop.row, next ? next.row : null);
+  stop.place = place;
+  stop.input.value = place.label;
+  renumberStops();
+  return stop;
+}
+
+// A suggestion was picked: route as soon as every field has something in it, otherwise move to the next empty one.
+function placePicked() {
+  const empty = [$("origin")].concat(stops.map((s) => s.input), [$("dest")]).find((i) => !i.value.trim());
+  if (empty) empty.focus(); else calculateRoute();
 }
 
 /* ----- Routing ----- */
@@ -1393,36 +1884,21 @@ async function fetchRoute(points) {
   };
 }
 
-function renderLegs() {
-  const ol = $("legs");
-  ol.innerHTML = "";
-  if (!lastRoute || lastRoute.legs.length < 2) { ol.hidden = true; return; }
-  const price = parseFloat($("price").value) || 0;
-  lastRoute.legs.forEach((leg, i) => {
-    const cons = consFor(car(), cycle(), { legs: [leg] });
-    const km = leg.meters / 1000, litres = km * cons / 100;
-    const li = document.createElement("li");
-    const nm = document.createElement("span"); nm.className = "nm";
-    nm.textContent = pinLetter(i) + " " + lastRoute.names[i] + " → " + pinLetter(i + 1) + " " + lastRoute.names[i + 1];
-    const nums = document.createElement("span"); nums.className = "nums";
-    nums.textContent = fmt(km, 1) + " km · " + fmtDuration(leg.seconds) + " · " + fmt(litres, 1) + " L · " + fmt(litres * price, 2) + " EUR";
-    li.append(nm, nums);
-    ol.appendChild(li);
-  });
-  if ($("roundTrip").checked) {
-    const li = document.createElement("li");
-    const note = document.createElement("span"); note.className = "note";
-    note.textContent = "Round trip: the totals above count these legs twice.";
-    li.appendChild(note);
-    ol.appendChild(li);
-  }
-  ol.hidden = false;
+function routeMessage(text, isError) {
+  [$("routeMsg"), $("tripMsg")].forEach((m) => { m.textContent = text; m.classList.toggle("err", !!isError); });
 }
 
+function setRouting(on) {
+  $("routeBtn").disabled = on;
+  document.documentElement.classList.toggle("routing", on);
+}
+
+// Calculates the route for the fields and shows it. Until it succeeds, the trip on screen stays as it was.
+let routeSeq = 0;
 async function calculateRoute() {
-  const msg = $("routeMsg");
-  if (!map) { msg.className = "msg err"; msg.textContent = "The map did not load, so the route cannot be drawn. You can still type a distance."; return; }
-  $("routeBtn").disabled = true; msg.className = "msg"; msg.textContent = "Calculating...";
+  const mine = ++routeSeq;
+  setRouting(true);
+  routeMessage("Finding the route...");
   try {
     const a = await resolvePlace(places, "origin", $("origin"));
     const via = [];
@@ -1433,232 +1909,328 @@ async function calculateRoute() {
     const b = await resolvePlace(places, "dest", $("dest"));
     const points = [a].concat(via, [b]);
     const r = await fetchRoute(points);
-
-    const km = r.meters / 1000;
-    $("distance").value = km.toFixed(1);
-    $("duration").value = fmtDuration(r.seconds);
-    $("distHint").textContent = via.length
-      ? "Distance from the routing server, through " + via.length + (via.length === 1 ? " stop" : " stops") + ". Drive time does not include time spent at stops. You can still edit the distance."
-      : "Distance from the routing server. You can still edit it.";
+    if (mine !== routeSeq) return false;
+    stops.filter((s) => !s.place).forEach(removeStop);
+    trip = { points, seconds: r.seconds, typed: false };
+    $("distance").value = (r.meters / 1000).toFixed(1);
+    $("distHint").textContent = "The distance comes from the route. You can change it.";
     lastRoute = r.legs.length === points.length - 1 ? { legs: r.legs, names: points.map((p) => shortName(p.label)) } : null;
-
-    const latlngs = r.coords.map((c) => [c[1], c[0]]);
-    routeCoords = latlngs;
-    if (routeLine) routeLine.remove();
-    routeLine = L.polyline(latlngs, { color: accentColor(), weight: 5, opacity: 0.9 }).addTo(map);
-    drawPins(false);
-    map.fitBounds(routeLine.getBounds(), { padding: [40, 40] });
-
-    msg.className = "msg ok"; msg.textContent = fmt(km, 1) + " km, " + fmtDuration(r.seconds);
-    calc();
-    renderRouteStations();
+    routeCoords = r.coords.map((c) => [c[1], c[0]]);
+    routeMessage("");
+    showTrip();
+    return true;
   } catch (e) {
-    clearRouteStations();
-    msg.className = "msg err";
-    msg.textContent = e instanceof TypeError ? "Could not reach the address or routing service. Check your connection." : e.message;
+    if (mine !== routeSeq) return false;
+    routeMessage(e instanceof TypeError ? "Could not reach the address or routing service. Check your connection." : e.message, true);
+    return false;
   } finally {
-    $("routeBtn").disabled = false;
+    if (mine === routeSeq) setRouting(false);
   }
+}
+
+// Puts the current trip on the map and in the sheet.
+function showTrip() {
+  const pts = trip.points;
+  if (stopReveal) { stopReveal(); stopReveal = null; }
+  routeDrawn = routeCoords && mapReady && !STILL.matches ? 0 : 1;
+  if (routeDrawn === 0) syncDrawn();
+  setMapData("route", routeCoords ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: routeCoords.map((c) => [c[1], c[0]]) } }] : []);
+  setMapData("ends", pts.filter(hasCoords).map((p) => point(p.lat, p.lng, { name: shortName(p.label), via: p !== pts[0] && p !== pts[pts.length - 1], last: p === pts[pts.length - 1] })));
+  if (map && mapReady) map.setStyle(mapStyle());   // the town labels leave out the end points' names
+  renderRouteCard();
+  syncSaved();
+  calc();
+  renderRouteStations();
+  fitPending = true;
+  openTrip();
+}
+
+function renderRouteCard() {
+  const box = $("rcOpen"), rows = [];
+  box.innerHTML = "";
+  if (trip.typed) rows.push(["", "Distance typed by hand"], ["", "Add a route"]);
+  else {
+    const names = trip.points.map((p) => shortName(p.label)), via = names.slice(1, -1);
+    rows.push(["", names[0]]);
+    if (via.length) rows.push(["via", via.length === 1 ? "via " + via[0] : via.length + " stops"]);
+    rows.push(["", names[names.length - 1]]);
+  }
+  rows.forEach(([cls, text]) => {
+    const row = el("span", "rc-row " + cls);
+    row.append(el("i"), el("span", "", text));
+    box.append(row);
+  });
+  box.setAttribute("aria-label", "Change the route: " + rows.map((r) => r[1]).join(", "));
+  $("rcAdd").hidden = $("rcSwap").hidden = trip.typed;
+}
+
+function renderLegs() {
+  const ol = $("legs"), many = !!lastRoute && lastRoute.legs.length > 1;
+  $("legsBox").hidden = !many;
+  ol.innerHTML = "";
+  if (!many) return;
+  const price = parseFloat($("price").value);
+  lastRoute.legs.forEach((leg, i) => {
+    const km = leg.meters / 1000, litres = km * consFor(car(), cycle(), { legs: [leg] }) / 100;
+    const li = el("li", "", lastRoute.names[i] + " to " + lastRoute.names[i + 1]);
+    li.append(el("small", "", euro(litres * price) + ", " + fmt(litres, 1) + " litres, " + fmtKm(km) + ", " + fmtDuration(leg.seconds)));
+    ol.append(li);
+  });
+  if ($("roundTrip").checked) ol.append(el("li", "hint", "The totals above count these twice, for the round trip."));
 }
 
 /* ----- Stations along the route ----- */
 
-const RS_ROWS = 10;
-const RS_COVERAGE = "Positions are looked up from addresses, so a few stations can't be shown.";
+const RS_ROWS = 10, RS_DETOUR_KM = 2;   // stations within 2 km of the route, listed in driving order
 let rsShowAll = false;
 
-// Fixed choices: stations within 2 km of the route, listed in driving order.
-const RS_DETOUR_KM = 2, RS_SORT = "along";
-// Tapping the heading folds the section away so the map has the room; the pins stay.
-function setStationsFolded(folded) {
-  $("routeStations").classList.toggle("collapsed", folded);
-  $("rsToggle").setAttribute("aria-expanded", String(!folded));
-}
-setStationsFolded(store.get("fc.rsFolded") !== false);   // folded until the person opens it
-$("rsToggle").addEventListener("click", () => {
-  const folded = $("rsToggle").getAttribute("aria-expanded") === "true";
-  setStationsFolded(folded);
-  store.set("fc.rsFolded", folded);
-});
-const rsTown = (a) => String(a || "").split(",")[0].trim();
-
-function clearRouteStations() {
-  routeCoords = null;
-  renderRouteStations();
-}
-
 function renderRouteStations() {
-  const sec = $("routeStations");
-  routeItems = []; routeRecommendation = null; rsShowAll = false;
-  $("rsMsg").textContent = "";
-  if (!routeCoords || !lea) {
-    sec.hidden = true;
-    $("rsList").innerHTML = "";
-    if (typeof drawStationPins === "function") drawStationPins(routeItems, routeRecommendation);
-    return;
-  }
-  const c = car(), km = RS_DETOUR_KM;
-  const positioned = lea.stations.some((s) => s.g);
-  routeItems = positioned ? RouteStations.sortItems(RouteStations.corridor(lea.stations, routeCoords,
-    { field: FIELD[c.fuel], network: $("priceNetwork").value, maxOffKm: km }), "price") : [];
+  rsShowAll = false;
+  const c = car();
+  routeItems = routeCoords && lea ? RouteStations.corridor(lea.stations, routeCoords,
+    { field: FIELD[c.fuel], network: $("priceNetwork").value, maxOffKm: RS_DETOUR_KM }) : [];
   routeRecommendation = RouteStations.recommend(routeItems, { fillL: c.tank, consPer100: c.cons.mixed });
+  if (!trip) { setMapData("route", []); setMapData("ends", []); }
+  drawRecommendation();
   drawRouteStationRows();
-  sec.hidden = false;
-  if (typeof drawStationPins === "function") drawStationPins(routeItems, routeRecommendation);
+  drawStationDots();
+}
+
+function drawRecommendation() {
+  const rec = routeRecommendation, n = routeItems.length;
+  $("rsRecommend").hidden = !rec;
+  $("rsPlain").hidden = !routeCoords || !lea || !!rec;
+  $("rsPlain").textContent = n ? "Prices on this route are within a few cents of each other, so any station will do."
+    : "No stations along this route.";
+  if (!rec) return;
+  const s = rec.item.station, on = !!stopFor(s);
+  $("rsRecTitle").textContent = (on ? "Stopping at " : "Fill up at ") + brand(s.c) + ", " + fmt(rec.item.price, 3);
+  $("rsRecSub").textContent = "Saves " + euro(rec.saving) + " on a full tank";
+  $("rsAddRec").textContent = on ? "Remove" : "Add stop";
 }
 
 function drawRouteStationRows() {
-  const c = car(), km = RS_DETOUR_KM, n = routeItems.length;
-  const positioned = lea.stations.some((s) => s.g);
-  const rec = routeRecommendation;
-  $("rsSummary").textContent = n ? n + (n === 1 ? " station" : " stations") + " with a " + FUELS[c.fuel] + " price within " + km + " km of your route"
-    : "";
-  $("rsRecommend").hidden = !n;
-  if (n) {
-    $("rsRecText").textContent = rec
-      ? "Cheapest stop on your way: " + rec.item.station.c + ", " + rsTown(rec.item.station.a) + ". " + fmt(rec.item.price, 3) +
-        " EUR/l, about " + fmt(rec.item.offKm, 1) + " km off route. A " + c.tank + " L fill saves about " + fmt(rec.saving, 2) +
-        " EUR against the average on your route."
-      : "Prices on your route are within a few cents of each other, so any station will do.";
-    $("rsAddRec").hidden = !rec;
-  }
-  $("rsEmptyText").textContent = positioned ? "No stations with a known position within " + km + " km of this route."
-    : "Station positions aren't available yet.";
-  $("rsEmpty").hidden = n > 0;
-  $("rsNote").hidden = !positioned;
-
-  const ordered = RouteStations.sortItems(routeItems, RS_SORT);
-  const shown = rsShowAll ? ordered : ordered.slice(0, RS_ROWS);
-  const ul = $("rsList");
+  const n = routeItems.length, ul = $("rsList");
+  $("routeStations").hidden = !n;
+  $("rsSummary").textContent = n + (n === 1 ? " station" : " stations") + " along the route";
   ul.innerHTML = "";
-  shown.forEach((it) => {
-    const li = document.createElement("li");
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "rs-row" + (rec && rec.item === it ? " rec" : "");
-    b.dataset.i = routeItems.indexOf(it);
-    b.setAttribute("aria-label", it.station.c + ", " + it.station.a + ", " + fmt(it.price, 3) + " EUR/l");
-    const p = document.createElement("span"); p.className = "p"; p.textContent = fmt(it.price, 3);
-    const t = document.createElement("span"); t.textContent = it.station.c;
-    const small = document.createElement("small"); small.textContent = it.station.a;
-    const where = document.createElement("small");
-    where.textContent = "at " + fmt(it.alongKm, 0) + " km, about " + fmt(it.offKm, 1) + " km off route";
-    t.append(small, where);
-    b.append(p, t);
-    li.appendChild(b); ul.appendChild(li);
+  const ordered = RouteStations.sortItems(routeItems, "along");
+  (rsShowAll ? ordered : ordered.slice(0, RS_ROWS)).forEach((it) => {
+    const b = stationRow(it.station, it.price, [it.station.a, "at " + fmt(it.alongKm, 0) + " km, about " + fmt(it.offKm, 1) + " km off your route"],
+      !!routeRecommendation && routeRecommendation.item === it);
+    b.addEventListener("click", () => openStation(it.station));
+    const li = el("li");
+    li.append(b);
+    ul.append(li);
   });
-  const more = ordered.length > RS_ROWS && !rsShowAll;
-  $("rsShowAll").hidden = !more;
-  $("rsShowAll").textContent = "Show all " + ordered.length;
+  $("rsShowAll").hidden = rsShowAll || n <= RS_ROWS;
+  $("rsShowAll").textContent = "Show all " + n;
 }
 
-function addStopAt(index, place) {
-  const stop = addStop(false);
-  if (!stop) return null;
-  stops.pop();
-  stops.splice(index, 0, stop);
-  const next = stops[index + 1];
-  $("stops").insertBefore(stop.row, next ? next.row : null);
-  stop.place = place;
-  stop.input.value = place.label;
-  renumberStops();
-  return stop;
-}
+const stationPlace = (s) => ({ lat: s.g[0], lng: s.g[1], label: brand(s.c) + ", " + s.a });
 
-// ----- price pins along the route -----
-const stationMarkers = new Map();   // routeItems item -> marker
-let activeStation = null;
-
-function stationRow(item) {
-  return $("rsList").querySelector('.rs-row[data-i="' + routeItems.indexOf(item) + '"]');
-}
-
-function setActiveStation(item, scroll) {
-  activeStation = item;
-  stationMarkers.forEach((m, it) => { if (m._icon) m._icon.classList.toggle("active", it === item); });
-  $("rsList").querySelectorAll(".rs-row.active").forEach((r) => r.classList.remove("active"));
-  const row = item && stationRow(item);
-  if (row) { row.classList.add("active"); if (scroll) row.scrollIntoView({ block: "nearest" }); }
-}
-
-function stationPopup(item) {
-  const s = item.station, box = document.createElement("div");
-  box.className = "st-popup";
-  const n = document.createElement("b"); n.textContent = s.c;
-  const a = document.createElement("span"); a.textContent = s.a;
-  const p = document.createElement("span"); p.textContent = fmt(item.price, 3) + " EUR/l on " + fmtDate(lea.date);
-  const add = document.createElement("button");
-  add.type = "button"; add.className = "st-add primary"; add.textContent = "Add as stop";
-  add.addEventListener("click", () => { map.closePopup(); addStationStop(item); });
-  box.append(n, a, p, add);
-  return box;
-}
-
-function drawStationPins(items, rec) {
-  if (!map || !stationLayer) return;
-  stationLayer.clearLayers();
-  stationMarkers.clear();
-  activeStation = null;
-  if (!items.length) return;
-  let min = Infinity, max = -Infinity;
-  items.forEach((it) => { min = Math.min(min, it.price); max = Math.max(max, it.price); });
-  items.forEach((it) => {
-    const isRec = !!rec && rec.item === it;
-    const icon = L.divIcon({
-      className: "st-pin st-shade-" + RouteStations.shade(it.price, min, max) + (isRec ? " st-rec" : ""),
-      html: fmt(it.price, 3), iconSize: [48, 22], iconAnchor: [24, 11]
-    });
-    const m = L.marker(it.station.g, { icon: icon, keyboard: false, zIndexOffset: isRec ? 1000 : 0 });
-    m.bindPopup(() => stationPopup(it));
-    m.on("popupopen", () => setActiveStation(it, true));
-    m.addTo(stationLayer);
-    stationMarkers.set(it, m);
-  });
-}
-
-function focusStationPin(item) {
-  const m = stationMarkers.get(item);
-  if (!map || !m) return;
-  setActiveStation(item, false);
-  map.panTo(m.getLatLng());
-  m.openPopup();
-  const add = m.getPopup() && m.getPopup().getElement() && m.getPopup().getElement().querySelector(".st-add");
-  if (add) add.focus({ preventScroll: true });   // so the keyboard can add this station
-}
-
-function addStationStop(item) {
+// Adds the station as a stop where it belongs along the route, or takes it out again.
+async function toggleStationStop(item, msg) {
   if ($("routeBtn").disabled) return;   // a route is being calculated; a second click would add a duplicate stop
-  if (stops.length >= MAX_STOPS) { $("rsMsg").textContent = "A trip can have up to " + MAX_STOPS + " stops."; return; }
-  const s = item.station;
-  let along = 0;   // a stop without a position yet counts as sitting where the previous one does
-  const alongs = stops.map((st) => {
-    if (st.place) along = RouteStations.project(routeCoords, [st.place.lat, st.place.lng]).alongKm;
-    return along;
-  });
-  addStopAt(RouteStations.insertIndex(item.alongKm, alongs), { lat: s.g[0], lng: s.g[1], label: s.c + ", " + s.a });
-  calculateRoute();
+  msg.textContent = "";
+  const before = capturePlaces(), there = stopFor(item.station);
+  if (there) removeStop(there);
+  else {
+    if (stops.length >= MAX_STOPS) { msg.textContent = "A trip can have up to " + MAX_STOPS + " stops."; return; }
+    let along = 0;   // a stop without a position yet counts as sitting where the previous one does
+    const alongs = stops.map((st) => {
+      if (st.place) along = RouteStations.project(routeCoords, [st.place.lat, st.place.lng]).alongKm;
+      return along;
+    });
+    addStopAt(RouteStations.insertIndex(item.alongKm, alongs), stationPlace(item.station));
+  }
+  if (!await calculateRoute()) {
+    putPlaces(before);
+    msg.textContent = $("routeMsg").textContent;
+  }
 }
 
-$("rsAddRec").addEventListener("click", () => { if (routeRecommendation) addStationStop(routeRecommendation.item); });
-$("rsList").addEventListener("click", (e) => {
-  const b = e.target.closest(".rs-row");
-  if (b && routeItems[b.dataset.i] && typeof focusStationPin === "function") focusStationPin(routeItems[b.dataset.i]);
-});
+$("rsAddRec").addEventListener("click", () => { if (routeRecommendation) toggleStationStop(routeRecommendation.item, $("tripMsg")); });
 $("rsShowAll").addEventListener("click", () => { rsShowAll = true; drawRouteStationRows(); });
+$("routeStations").open = store.get("fc.rsFolded") === false;   // folded until the person opens it
+$("routeStations").addEventListener("toggle", () => store.set("fc.rsFolded", !$("routeStations").open));
 
 /* ---------- Measure consumption ---------- */
 
 function measure() {
-  const km = parseFloat($("mKm").value), l = parseFloat($("mL").value), p = parseFloat($("mP").value);
-  const out = $("mOut");
-  if (!(km > 0) || !(l > 0)) { out.className = "msg err"; out.textContent = "Enter km driven and litres added."; $("mUse").hidden = true; return; }
+  const km = parseFloat($("mKm").value), l = parseFloat($("mL").value), p = parseFloat($("mP").value), out = $("mOut");
+  const ok = km > 0 && l > 0;
+  out.className = ok ? "msg" : "msg err";
+  $("mUse").hidden = !ok;
+  if (!ok) { out.textContent = "Enter the km driven and the litres."; return; }
   lastMeasured = l / km * 100;
-  out.className = "msg num";
-  out.textContent = fmt(lastMeasured, 2) + " l/100 km" + (p > 0 ? " · " + fmt(p * l / km, 3) + " EUR/km" : "");
-  $("mUse").hidden = false;
+  out.textContent = fmt(lastMeasured, 2) + " litres per 100 km" + (p > 0 ? ", €" + fmt(p * l / km, 3) + " per km" : "") + ".";
+}
+
+/* ---------- Saved trips ---------- */
+
+// Saved in fc.trips, kept in the shape older versions wrote: { id, name, origin, dest, stops: [place], km (one way), duration,
+// legs, round, cycle, perWeek }. A place is { lat, lng, label }, or just { label } when it was typed but never looked up.
+// Costs are not saved: each row is priced with the current car and fuel price.
+let trips = Array.isArray(store.get("fc.trips")) ? store.get("fc.trips") : [];
+
+const typedPlace = (holder, prop, input) => holder[prop] || (input.value.trim() ? { label: input.value.trim() } : null);
+function hasCoords(p) { return !!p && Number.isFinite(p.lat) && Number.isFinite(p.lng); }
+function tripCost(t) {
+  const cons = consFor(car(), t.cycle, t.legs);
+  const price = parseFloat($("price").value) || 0;
+  const trip = t.km * (t.round ? 2 : 1) * cons / 100 * price;
+  return { trip, week: trip * t.perWeek, month: trip * t.perWeek * 52 / 12 };
+}
+
+function renderTrips() {
+  const ul = $("tripList");
+  ul.innerHTML = "";
+  $("noTrips").hidden = trips.length > 0;
+  trips.forEach((t) => {
+    const c = tripCost(t), b = el("button", "row"), ic = el("span", "ic"), name = el("span", "", t.name), end = el("span", "end", euro(t.perWeek ? c.week : c.trip));
+    b.type = "button";
+    ic.append(icon(BOOKMARK));
+    name.append(el("small", "", fmtKm(t.km * (t.round ? 2 : 1)) + (t.round ? ", round trip" : "") + (t.perWeek ? ", " + t.perWeek + "× a week" : "")));
+    if (t.perWeek) end.append(el("small", "", "a week"));
+    b.append(ic, name, end);
+    b.addEventListener("click", () => loadTrip(t));
+    const li = el("li");
+    li.append(b);
+    ul.append(li);
+  });
+}
+
+function defaultTripName() {
+  if (!trip || trip.typed) return "";
+  const names = trip.points.map((p) => shortName(p.label));
+  return names[0] + " to " + names[names.length - 1];
+}
+function openSaveForm(show) {
+  $("saveTrip").hidden = !show;
+  $("saveActs").hidden = show || !!savedTrip;
+  $("saveTripBtn").setAttribute("aria-expanded", String(show));
+  if (show) { setSnap("full"); $("tripName").value = defaultTripName(); $("tripName").focus(); $("tripName").select(); }
+}
+function syncSaved() {
+  $("savedActs").hidden = !savedTrip;
+  $("saveActs").hidden = !!savedTrip || !$("saveTrip").hidden;
+  $("savedAs").textContent = savedTrip ? "Saved as " + savedTrip.name : "";
+}
+const tripFields = () => ({
+  origin: typedPlace(places, "origin", $("origin")),
+  dest: typedPlace(places, "dest", $("dest")),
+  stops: stops.map((s) => typedPlace(s, "place", s.input)).filter(Boolean),
+  km: Math.max(0, parseFloat($("distance").value) || 0),
+  duration: trip && trip.seconds ? fmtDuration(trip.seconds) : "",
+  legs: lastRoute
+});
+
+// "1 h 17 min" -> seconds, for trips saved without their legs
+function parseDuration(text) {
+  const m = /(?:(\d+) h )?(\d+) min/.exec(text || "");
+  return m ? (Number(m[1] || 0) * 60 + Number(m[2])) * 60 : 0;
+}
+
+function loadTrip(t) {
+  savedTrip = t;
+  const asField = (p) => hasCoords(p) ? p : null, text = (p) => p ? p.label : "";
+  putPlaces({ origin: asField(t.origin), originText: text(t.origin), dest: asField(t.dest), destText: text(t.dest),
+    stops: t.stops.map((p) => ({ place: asField(p), text: p.label })) });
+  $("distance").value = t.km;
+  $("roundTrip").checked = !!t.round;
+  const r = document.querySelector('input[name="cycle"][value="' + t.cycle + '"]');
+  if (r) r.checked = true;
+  $("perWeek").value = t.perWeek || "";
+  const points = [t.origin].concat(t.stops, [t.dest]).filter(Boolean), typed = !t.origin || !t.dest;
+  lastRoute = t.legs || null;
+  routeCoords = null;
+  trip = { points, typed, seconds: lastRoute ? lastRoute.legs.reduce((a, l) => a + l.seconds, 0) : parseDuration(t.duration) };
+  $("distHint").textContent = typed ? "" : "Saved distance. Updating the route...";
+  showTrip();
+  if (typed) return;
+  // Draws the line. If routing fails, the saved distance stays and the message says why.
+  // When it works, the saved trip takes the fresh distance, time and looked-up places.
+  calculateRoute().then((ok) => {
+    if (savedTrip !== t) return;
+    if (!ok) { $("distHint").textContent = "Saved distance. The route could not be updated."; return; }
+    Object.assign(t, tripFields());
+    store.set("fc.trips", trips);
+    renderTrips();
+  });
+}
+
+$("saveTripBtn").addEventListener("click", () => openSaveForm(true));
+$("saveTripCancel").addEventListener("click", () => { openSaveForm(false); $("saveTripBtn").focus(); });
+$("saveTrip").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("tripName").value.trim();
+  if (!name) return;
+  savedTrip = Object.assign({ id: "trip-" + Date.now(), name }, tripFields(), {
+    round: $("roundTrip").checked, cycle: cycle(), perWeek: Math.max(0, parseInt($("perWeek").value, 10) || 0)
+  });
+  trips.push(savedTrip);
+  store.set("fc.trips", trips);
+  openSaveForm(false);
+  syncSaved();
+  renderTrips();
+  $("removeTrip").focus({ preventScroll: true });
+});
+$("removeTrip").addEventListener("click", () => {
+  trips = trips.filter((x) => x !== savedTrip);
+  savedTrip = null;
+  store.set("fc.trips", trips);
+  syncSaved();
+  renderTrips();
+  $("saveTripBtn").focus({ preventScroll: true });
+});
+// Changes to an open saved trip are kept.
+function tripChanged() {
+  calc();
+  if (!savedTrip) return;
+  Object.assign(savedTrip, { round: $("roundTrip").checked, cycle: cycle(), perWeek: Math.max(0, parseInt($("perWeek").value, 10) || 0) });
+  store.set("fc.trips", trips);
+  renderTrips();
 }
 
 /* ---------- Events ---------- */
 
+document.querySelectorAll(".back").forEach((b) => b.addEventListener("click", back));
+$("tripClose").addEventListener("click", back);
+$("whereTo").addEventListener("click", () => openSearch("dest"));
+$("rcOpen").addEventListener("click", () => openSearch());
+$("rcAdd").addEventListener("click", () => { openSearch(); addStop(); });
+$("rcSwap").addEventListener("click", async () => {
+  if ($("routeBtn").disabled) return;
+  const d = capturePlaces();
+  putPlaces({ origin: d.dest, originText: d.destText, dest: d.origin, destText: d.originText, stops: d.stops.slice().reverse() });
+  if (!await calculateRoute()) putPlaces(d);
+});
+$("addStop").addEventListener("click", () => addStop());
+$("typeDistance").addEventListener("click", () => {
+  routeSeq++;
+  setRouting(false);
+  savedTrip = lastRoute = routeCoords = null;
+  trip = { points: [], seconds: 0, typed: true };
+  $("distHint").textContent = "";
+  showTrip();
+  setSnap("full");
+  $("distance").focus();
+  $("distance").select();
+});
+$("cheapRow").addEventListener("click", () => go("prices"));
+$("priceRow").addEventListener("click", () => go("prices"));
+$("carBtn").addEventListener("click", () => { if (view !== "car") go("car"); });
+$("carChip").addEventListener("click", () => go("car"));
+$("cycleChip").addEventListener("click", () => {
+  $("cycleBox").hidden = !$("cycleBox").hidden;
+  $("cycleChip").setAttribute("aria-expanded", String(!$("cycleBox").hidden));
+});
+$("locate").addEventListener("click", () => {
+  if (myPlace && !trip) fitMap();
+  else if (myPlace) map && map.easeTo({ center: [myPlace.lng, myPlace.lat], zoom: Math.max(map.getZoom(), 11) });
+  else useMyLocation(true, !trip);
+});
 $("carSelect").addEventListener("change", (e) => { carId = e.target.value; store.set("fc.carId", carId); closeCarForm(); syncCarFields(); });
 $("editCar").addEventListener("click", () => openCarForm("edit"));
 $("newCar").addEventListener("click", () => openCarForm("new"));
@@ -1688,11 +2260,16 @@ $("cfDelete").addEventListener("click", () => {
   carsChanged();
   $("editCar").focus();
 });
-["distance", "price"].forEach((id) => $(id).addEventListener("input", () => { if (id === "price") priceDirty = true; calc(); }));
-$("distance").addEventListener("input", () => { $("distHint").textContent = "Manual distance."; lastRoute = null; calc(); clearRouteStations(); });
-$("addStop").addEventListener("click", addStop);
-$("roundTrip").addEventListener("change", calc);
-document.querySelectorAll('input[name="cycle"]').forEach((r) => r.addEventListener("change", calc));
+$("price").addEventListener("input", () => { priceDirty = true; priceFrom = "Your own price"; calc(); });
+$("distance").addEventListener("input", () => {   // the typed distance no longer matches the route's own parts
+  lastRoute = null;
+  if (trip) trip.seconds = 0;
+  if (trip && !trip.typed) $("distHint").textContent = "Your own distance. The line on the map stays as it was.";
+  calc();
+});
+$("roundTrip").addEventListener("change", tripChanged);
+$("perWeek").addEventListener("input", tripChanged);
+document.querySelectorAll('input[name="cycle"]').forEach((r) => r.addEventListener("change", tripChanged));
 $("routeBtn").addEventListener("click", calculateRoute);
 ["origin", "dest"].forEach((id) => $(id).addEventListener("keydown", (e) => { if (e.key === "Enter" && !$(id).hasAttribute("aria-activedescendant")) calculateRoute(); }));
 ["priceNetwork", "priceMuni"].forEach((id) => $(id).addEventListener("change", (e) => {
@@ -1719,188 +2296,59 @@ $("mUse").addEventListener("click", () => {
   if (carFormMode === "edit") $("cfMixed").value = car().cons.mixed;   // so Save doesn't write the old value back
   syncCarFields(true);
   renderRouteStations();
-  $("mOut").textContent += " · saved as mixed value";
-});
-
-
-/* ---------- Saved trips (commute) ---------- */
-
-// Saved in fc.trips: { id, name, origin, dest, stops: [place], km (one way), duration, legs, round, cycle, perWeek }.
-// A place is { lat, lng, label }, or just { label } when it was typed but never looked up.
-// Costs are not saved: each row is priced with the current car and fuel price.
-let trips = Array.isArray(store.get("fc.trips")) ? store.get("fc.trips") : [];
-
-const typedPlace = (holder, prop, input) => holder[prop] || (input.value.trim() ? { label: input.value.trim() } : null);
-const hasCoords = (p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng);
-
-function tripCost(t) {
-  const cons = consFor(car(), t.cycle, t.legs);
-  const price = parseFloat($("price").value) || 0;
-  const trip = t.km * (t.round ? 2 : 1) * cons / 100 * price;
-  return { trip, week: trip * t.perWeek, month: trip * t.perWeek * 52 / 12 };
-}
-
-function renderTrips() {
-  const ul = $("tripList");
-  ul.innerHTML = "";
-  $("savedWrap").hidden = !trips.length;
-  trips.forEach((t) => {
-    const c = tripCost(t);
-    const li = document.createElement("li");
-    const open = document.createElement("button");
-    open.type = "button"; open.className = "open";
-    const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = t.name;
-    const meta = document.createElement("span"); meta.className = "meta";
-    meta.textContent = fmt(t.km, 1) + " km" + (t.round ? ", round trip" : "") + (t.perWeek ? ", " + t.perWeek + "× a week" : "");
-    const cost = document.createElement("span"); cost.className = "cost";
-    const b = document.createElement("b");
-    if (t.perWeek) { b.textContent = fmt(c.week, 2) + " EUR a week"; cost.append(b, fmt(c.month, 2) + " a month"); }
-    else { b.textContent = fmt(c.trip, 2) + " EUR"; cost.append(b, "per trip"); }
-    open.append(nm, cost, meta);
-    open.addEventListener("click", () => loadTrip(t));
-    const rm = document.createElement("button");
-    rm.type = "button"; rm.className = "x"; rm.textContent = "×"; rm.setAttribute("aria-label", "Remove " + t.name);
-    rm.addEventListener("click", () => {
-      trips = trips.filter((x) => x.id !== t.id);
-      store.set("fc.trips", trips);
-      renderTrips();
-    });
-    li.append(open, rm);
-    ul.appendChild(li);
-  });
-}
-
-function defaultTripName() {
-  if (!$("origin").value.trim() || !$("dest").value.trim()) return "";
-  const names = [$("origin").value, $("dest").value].map(shortName);
-  return names[0] + " → " + names[1];
-}
-
-function openSaveForm(show) {
-  $("saveTrip").hidden = !show;
-  $("saveTripBtn").setAttribute("aria-expanded", String(show));
-  if (show) { $("tripName").value = defaultTripName(); $("tripName").focus(); $("tripName").select(); }
-}
-
-function saveTrip(name) {
-  const t = {
-    id: "trip-" + Date.now(), name,
-    origin: typedPlace(places, "origin", $("origin")),
-    dest: typedPlace(places, "dest", $("dest")),
-    stops: stops.map((s) => typedPlace(s, "place", s.input)).filter(Boolean),
-    km: Math.max(0, parseFloat($("distance").value) || 0),
-    duration: $("duration").value,
-    legs: lastRoute,
-    round: $("roundTrip").checked,
-    cycle: cycle(),
-    perWeek: Math.max(0, parseInt($("perWeek").value, 10) || 0)
-  };
-  trips.push(t);
-  store.set("fc.trips", trips);
-  renderTrips();
-}
-
-function loadTrip(t) {
-  stops.slice().forEach((s) => s.row.remove());
-  stops.length = 0;
-  t.stops.forEach((p) => { const s = addStop(false); s.input.value = p.label; s.place = hasCoords(p) ? p : null; });
-  renumberStops();
-  $("origin").value = t.origin ? t.origin.label : "";
-  $("dest").value = t.dest ? t.dest.label : "";
-  places.origin = hasCoords(t.origin) ? t.origin : null;
-  places.dest = hasCoords(t.dest) ? t.dest : null;
-  $("distance").value = t.km;
-  $("duration").value = t.duration || "";
-  $("roundTrip").checked = !!t.round;
-  const r = document.querySelector('input[name="cycle"][value="' + t.cycle + '"]');
-  if (r) r.checked = true;
-  $("perWeek").value = t.perWeek || "";
-  lastRoute = t.legs || null;
-  clearRouteStations();
-  if (routeLine) { routeLine.remove(); routeLine = null; }
-  $("distHint").textContent = "Saved distance for " + t.name + ". Updating the route...";
-  drawPins(true);
-  calc();
-  // Redraws the line. If routing fails, the saved distance stays and routeMsg says why.
-  // When it works, the saved trip takes the fresh distance, time and looked-up places.
-  calculateRoute().then(() => {
-    if (!routeLine) { $("distHint").textContent = "Saved distance for " + t.name + ". The route could not be updated."; return; }
-    Object.assign(t, {
-      origin: places.origin, dest: places.dest, stops: stops.map((s) => typedPlace(s, "place", s.input)).filter(Boolean),
-      km: Math.max(0, parseFloat($("distance").value) || 0), duration: $("duration").value, legs: lastRoute
-    });
-    store.set("fc.trips", trips);
-    renderTrips();
-  });
-}
-
-$("perWeek").addEventListener("input", calc);
-$("saveTripBtn").addEventListener("click", () => openSaveForm($("saveTrip").hidden));
-$("saveTripCancel").addEventListener("click", () => { openSaveForm(false); $("saveTripBtn").focus(); });
-$("saveTrip").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const name = $("tripName").value.trim();
-  if (!name) return;
-  saveTrip(name);
-  openSaveForm(false);
-  $("saveTripBtn").focus();
+  $("mOut").textContent += " Saved as this car's mixed value.";
+  $("mUse").hidden = true;
 });
 
 /* ---------- Theme ---------- */
 
-function syncThemeButton() {
-  const dark = isDark();
-  $("themeBtn").setAttribute("aria-checked", String(dark));
-  $("themeText").textContent = dark ? "Dark" : "Light";
-  const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (bg && meta) meta.setAttribute("content", bg);
+function syncTheme() {
+  $("themeBtn").setAttribute("aria-checked", String(isDark()));
+  document.querySelector('meta[name="theme-color"]').setAttribute("content", MAP_COLOURS[isDark() ? "dark" : "light"].land);
+  if (map && mapReady) map.setStyle(mapStyle());
 }
 $("themeBtn").addEventListener("click", () => {
   const next = isDark() ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", next);
-  store.set("fc.theme", next);
-  syncThemeButton();
-  applyMapTheme();
+  const apply = () => {
+    document.documentElement.setAttribute("data-theme", next);
+    store.set("fc.theme", next);
+    syncTheme();
+  };
+  if (!document.startViewTransition || STILL.matches) { apply(); return; }
+  // The new colours spread out from the button.
+  const b = $("themeBtn").getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+  const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)), at = "px at " + x + "px " + y + "px)";
+  document.startViewTransition(apply).ready.then(() => {
+    document.documentElement.animate({ clipPath: ["circle(0" + at, "circle(" + far + at] }, { duration: 550, easing: "cubic-bezier(.5, 0, .2, 1)", pseudoElement: "::view-transition-new(root)" });
+  }).catch(() => {});   // skipped, for example when the page is in the background: the colours have changed anyway
 });
 // Until a choice is saved, follow the system setting when it changes.
-if (window.matchMedia) {
-  const mq = matchMedia("(prefers-color-scheme: dark)");
-  const follow = (e) => {
-    if (store.get("fc.theme")) return;
-    document.documentElement.setAttribute("data-theme", e.matches ? "dark" : "light");
-    syncThemeButton(); applyMapTheme();
-  };
-  if (mq.addEventListener) mq.addEventListener("change", follow); else if (mq.addListener) mq.addListener(follow);
-}
-
-// Phone cost bar: hidden while the results card is on screen.
-function syncMinibar() {
-  const r = $("results").getBoundingClientRect();
-  $("minibar").hidden = r.top < innerHeight - 140 && r.bottom > 0;   // the bar itself covers the bottom 140px
-}
-addEventListener("scroll", syncMinibar, { passive: true });
-addEventListener("resize", syncMinibar);
-syncMinibar();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => {
+  if (store.get("fc.theme")) return;
+  document.documentElement.setAttribute("data-theme", e.matches ? "dark" : "light");
+  syncTheme();
+});
 
 /* ---------- Start ---------- */
 
-syncThemeButton();
-
+history.replaceState({ v: "home" }, "");
+syncTheme();
 wireTrend();
+wireSheet();
 const savedBasis = store.get("fc.basis");
 if (savedBasis) { const r = document.querySelector('input[name="basis"][value="' + savedBasis + '"]'); if (r) r.checked = true; }
 loadLea();
 renderCars();
-initMap();
-syncOfflineNote();
-wireSuggest($("origin"), $("originList"), places, "origin", placesChanged);
-wireSuggest($("dest"), $("destList"), places, "dest", placesChanged);
+wireSuggest($("origin"), $("originList"), places, "origin", placePicked);
+wireSuggest($("dest"), $("destList"), places, "dest", placePicked);
 $("useLocation").addEventListener("click", () => useMyLocation(true, true));
-if (!store.get("fc.locationDenied")) useMyLocation(false, true);
 const savedOrs = store.get("fc.orsKey");
 if (savedOrs) $("orsKey").value = savedOrs;
 $("orsKey").addEventListener("change", (e) => store.set("fc.orsKey", e.target.value.trim() || null));
+enter("home");
+$("sheet").addEventListener("animationend", (e) => { if (e.target === $("sheet")) document.body.classList.remove("start"); });
+addEventListener("DOMContentLoaded", initMap);   // after the deferred map library
+if (!store.get("fc.locationDenied")) useMyLocation(false, true);
 
 // Offline use: only on https or localhost. From a file:// page, or if registering fails, the page works as before.
 try {

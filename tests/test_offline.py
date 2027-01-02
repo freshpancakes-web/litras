@@ -1,11 +1,10 @@
-"""Install and offline tests for the Trip Fuel Calculator.
+"""Install and offline tests for Litras.
 
 These run the real service worker (sw.js) against a local server whose prices.js and config.js can change
 between loads, so the worker sees real responses. Going offline is context.set_offline(True) plus State.down, which makes the
 server drop every connection (set_offline alone does not reach the worker's own fetch).
 Run with:  python -m unittest tests.test_offline -v   (locally set FC_BROWSER_CHANNEL=chrome)
 """
-import base64
 import datetime
 import functools
 import http.server
@@ -26,9 +25,7 @@ PAGE = "fuel-calculator.html"
 OFFLINE_NOTE = "You're offline. The map and new routes need a connection. Saved trips and prices still work."
 FAKE_KEY = "fake" + "-test-key-0000"
 CORS = {"access-control-allow-origin": "*", "access-control-allow-headers": "*"}
-PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
-)
+TILEJSON = {"tilejson": "3.0.0", "tiles": ["https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf"], "minzoom": 0, "maxzoom": 14}
 
 
 def fmt_date(d):
@@ -39,7 +36,6 @@ class State:
     prices_date = datetime.date.today()
     prices_status = 200
     config = None
-    config_delay = 0
     sw_suffix = ""
     down = False
 
@@ -64,8 +60,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 body = f.read().replace("__TODAY__", State.prices_date.isoformat()).encode("utf-8")
             return self.send_body(200, "text/javascript; charset=utf-8", body)
         if path == "/config.js":
-            if State.config_delay:
-                time.sleep(State.config_delay)
             if State.config is None:
                 return self.send_body(404, "text/plain", b"not found")
             return self.send_body(200, "text/javascript", State.config.encode("utf-8"))
@@ -87,7 +81,8 @@ class OfflineTest(unittest.TestCase):
         cls.base = "http://127.0.0.1:%d" % cls.server.server_address[1]
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch(channel=os.environ.get("FC_BROWSER_CHANNEL") or None)
+        cls.browser = cls.pw.chromium.launch(channel=os.environ.get("FC_BROWSER_CHANNEL") or None,
+                                             args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
 
     @classmethod
     def tearDownClass(cls):
@@ -99,14 +94,13 @@ class OfflineTest(unittest.TestCase):
     def setUp(self):
         State.prices_date = datetime.date.today()
         State.config = None
-        State.config_delay = 0
         State.prices_status = 200
         State.sw_suffix = ""
         State.down = False
         self.tiles = []
-        self.ctx = self.browser.new_context(viewport={"width": 1280, "height": 900}, locale="en-GB")
+        self.ctx = self.browser.new_context(viewport={"width": 1280, "height": 900}, locale="en-GB", reduced_motion="reduce")
         self.addCleanup(self.ctx.close)
-        self.ctx.route(re.compile(r"^https://(tile\.openstreetmap\.org|[^/]*basemaps\.cartocdn\.com)/"), self.tile)
+        self.ctx.route(re.compile(r"^https://tiles\.openfreemap\.org/"), self.tile)
         self.ctx.set_default_timeout(8000)
         self.page = self.ctx.new_page()
         self.errors = []
@@ -116,16 +110,19 @@ class OfflineTest(unittest.TestCase):
         if State.down:
             return route.abort()   # tiles fail while offline, like on a real phone
         self.tiles.append(route.request.url)
-        route.fulfill(content_type="image/png", headers=CORS, body=PNG)
+        if route.request.url.endswith("/planet"):
+            route.fulfill(content_type="application/json", headers=CORS, body=json.dumps(TILEJSON))
+        else:
+            route.fulfill(content_type="application/x-protobuf", headers=CORS, body=b"")
 
     def load(self):
         """Open the page and wait until the service worker controls it, then reload so it serves the page."""
         p = self.page
         p.goto(self.base + "/" + PAGE)
-        p.wait_for_selector(".leaflet-container")
+        p.wait_for_function("mapReady")
         p.wait_for_function("navigator.serviceWorker && navigator.serviceWorker.controller", timeout=8000)
         p.reload()
-        p.wait_for_selector(".leaflet-container")
+        p.wait_for_function("mapReady")
         return p
 
     def text(self, id_):
@@ -145,7 +142,7 @@ class OfflineTest(unittest.TestCase):
     def reload_offline(self):
         self.go_offline()
         self.page.reload()
-        self.page.wait_for_selector("#priceState")
+        self.page.wait_for_function("document.getElementById('priceState').textContent")
 
     def test_manifest_is_installable(self):
         p = self.page
@@ -192,18 +189,16 @@ class OfflineTest(unittest.TestCase):
 
     def test_offline_saved_trip_opens(self):
         p = self.load()
-        p.fill("#origin", "Vilnius")
-        p.fill("#dest", "Kaunas")
-        p.click("#saveTripBtn")
-        p.fill("#tripName", "Home")
-        p.click("#saveTrip button[type=submit]")
-        km = self.value("distance")
+        p.evaluate("""localStorage.setItem('fc.trips', JSON.stringify([{id: 't1', name: 'Home', stops: [], km: 102.5, duration: '1 h 15 min',
+            origin: {lat: 54.69, lng: 25.28, label: 'Vilnius'}, dest: {lat: 54.9, lng: 23.9, label: 'Kaunas'},
+            legs: null, round: false, cycle: 'auto', perWeek: 0}]))""")
         self.reload_offline()
-        p.locator("#tripList li .open").click()
-        p.wait_for_function("document.querySelector('#routeMsg').textContent.includes('Check your connection')")
-        self.assertEqual(self.value("distance"), km)
-        self.assertIn("Could not reach the address or routing service", self.text("routeMsg"))
+        p.locator("#tripList li button").click()
+        p.wait_for_function("document.querySelector('#tripMsg').textContent.includes('Check your connection')")
+        self.assertEqual(self.value("distance"), "102.5")
+        self.assertEqual(self.text("rSub"), "103 km, 1 h 15 min")
         p.wait_for_function("document.querySelector('#distHint').textContent.includes('could not be updated')")
+        self.assertEqual(self.errors, [])
 
     def test_offline_shows_map_note(self):
         p = self.load()
@@ -216,11 +211,10 @@ class OfflineTest(unittest.TestCase):
 
     def test_map_tiles_reload_when_back_online(self):
         p = self.load()
-        p.wait_for_function("document.querySelectorAll('.leaflet-tile-loaded').length > 0")
         p.wait_for_timeout(500)
         self.go_offline()
         p.wait_for_selector("#mapNote", state="visible")
-        p.evaluate("map.panBy([300, 0], {animate: false})")   # new tiles are asked for and fail
+        p.evaluate("map.jumpTo({center: [21.2, 55.7], zoom: 12})")   # new tiles are asked for and fail
         p.wait_for_timeout(500)
         self.tiles.clear()
         self.go_online()
@@ -236,13 +230,14 @@ class OfflineTest(unittest.TestCase):
         self.assertIn(fmt_date(State.prices_date), self.text("priceState"))
         State.prices_date = datetime.date.today()
         self.page.reload()
-        self.page.wait_for_selector(".leaflet-container")
+        self.page.wait_for_function("mapReady")
         self.assertIn(fmt_date(State.prices_date), self.text("priceState"))
 
     def test_reload_prices_offline_keeps_prices(self):
         self.load()
         price = self.value("price")
         self.reload_offline()
+        self.page.evaluate("go('prices')")
         with self.page.expect_request(lambda r: "prices.js?t=" in r.url):
             self.page.click("#priceRefresh")
         # The button is disabled while the reload runs; wait for it to be done.
@@ -253,10 +248,7 @@ class OfflineTest(unittest.TestCase):
 
     def test_config_never_cached(self):
         State.config = 'window.FC_CONFIG = { cartoKey: "%s" };' % FAKE_KEY
-        requested = []
-        self.page.on("request", lambda r: requested.append(r.url))
         p = self.load()
-        self.assertTrue([u for u in requested if u.endswith("/config.js")], "the page never asked for config.js")
         direct = p.goto(self.base + "/config.js")
         self.assertIn(FAKE_KEY, direct.text())   # the visit itself works; it just must not be cached
         found = p.evaluate("""async () => {
@@ -276,15 +268,6 @@ class OfflineTest(unittest.TestCase):
             if "image" not in url and not url.endswith(".png"):
                 self.assertNotIn(FAKE_KEY, body, url)
 
-    def test_stalled_config_does_not_freeze_the_page(self):
-        State.config = 'window.FC_CONFIG = { cartoKey: "%s" };' % FAKE_KEY
-        self.load()
-        State.config_delay = 10
-        self.page.reload(wait_until="commit")
-        self.page.wait_for_function("document.querySelector('#price') && document.querySelector('#price').value !== ''",
-                                    timeout=5000)
-        self.assertEqual(self.errors, [])
-
     def test_activation_keeps_other_projects_caches(self):
         p = self.load()
         p.evaluate("""async () => {
@@ -298,7 +281,7 @@ class OfflineTest(unittest.TestCase):
             p.wait_for_timeout(100)
         keys = p.evaluate("caches.keys()")
         self.assertIn("other-project", keys)
-        self.assertIn("fc-v5", keys)
+        self.assertIn("fc-v6", keys)
         self.assertNotIn("fc-old", keys)
 
     def test_route_stations_js_cached(self):
@@ -316,6 +299,15 @@ class OfflineTest(unittest.TestCase):
         self.assertTrue([u for u in cached if u.endswith("/drive-split.js")],
                         "drive-split.js is not in the offline cache: %s" % cached)
 
+    def test_map_library_is_there_offline(self):
+        p = self.load()
+        p.wait_for_function("""async () => (await Promise.all([...document.querySelectorAll('[href*="maplibre-gl@"], [src*="maplibre-gl@"]')]
+            .map((e) => caches.match(e.href || e.src)))).every(Boolean)""")
+        self.reload_offline()
+        p.wait_for_function("window.maplibregl && map")
+        self.assertEqual(self.text("mapNote"), OFFLINE_NOTE)
+        self.assertEqual(self.errors, [])
+
     def test_server_error_keeps_cached_prices(self):
         old = datetime.date.today() - datetime.timedelta(days=2)
         State.prices_date = old
@@ -323,7 +315,7 @@ class OfflineTest(unittest.TestCase):
         price = self.value("price")
         State.prices_status = 503
         self.page.reload()
-        self.page.wait_for_selector("#priceState")
+        self.page.wait_for_function("document.getElementById('priceState').textContent")
         self.assertIn(fmt_date(old), self.text("priceState"))
         self.assertEqual(self.value("price"), price)
         self.assertNotIn("not found", self.text("priceNote"))
@@ -331,7 +323,8 @@ class OfflineTest(unittest.TestCase):
     def test_attribution_visible_offline(self):
         self.load()
         self.reload_offline()
-        self.assertIn("Lithuanian Energy Agency", self.text("priceNote"))
+        self.page.evaluate("go('prices')")
+        self.assertIn("Lithuanian Energy Agency", self.page.inner_text('.view[data-view="prices"]'))
 
 
 if __name__ == "__main__":
