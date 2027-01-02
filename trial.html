@@ -293,7 +293,10 @@ button, .chip { transition: transform .22s var(--spring), background-color .2s, 
   details[open]::details-content { height: auto; }
 }
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }   /* the script grows the new theme from its button */
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::details-content { transition: none !important; animation: none !important; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+  details::details-content { transition: none !important; }   /* on its own: a browser that doesn't know it drops the whole rule */
+}
 </style>
 </head>
 <body data-view="home" class="start">
