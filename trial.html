@@ -31,6 +31,7 @@
   --tint: #fbe3e3; --line: #ecdcd7; --danger: #a3231b; --ok: #2c6a3c; --shade: rgba(51, 25, 15, .17); --land: #f7f2ed;
   --font: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --top-h: 48px; --sheet-h: 0px;
+  --ease: cubic-bezier(.2, .8, .3, 1); --spring: cubic-bezier(.3, 1.25, .5, 1);   /* --spring goes a little past its end */
   color-scheme: light;
 }
 :root[data-theme="dark"] {   /* dark: black and lime */
@@ -89,7 +90,7 @@ h1:focus, h2:focus { outline: none; }
 .rc-row.via { font-size: 15px; color: var(--muted); }
 .rc-row.via i { width: 8px; height: 8px; border-width: 2px; }
 .rc-row:last-child i { background: var(--accent); }
-.floats { position: fixed; z-index: 1; left: 12px; right: 16px; bottom: calc(var(--sheet-h) + 8px); display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; pointer-events: none; transition: bottom .28s cubic-bezier(.2, .8, .3, 1); }
+.floats { position: fixed; z-index: 1; left: 12px; right: 16px; bottom: calc(var(--sheet-h) + 8px); display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; pointer-events: none; transition: bottom .42s var(--ease); }
 .credit { min-width: 0; }
 .floats > * { pointer-events: auto; }
 .credit { font-size: 11px; line-height: 1.3; color: var(--muted); background: color-mix(in srgb, var(--land) 78%, transparent); border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
@@ -99,7 +100,8 @@ h1:focus, h2:focus { outline: none; }
 .note { margin-top: 10px; background: var(--float); border-radius: 14px; padding: 10px 14px; font-size: 14px; box-shadow: 0 4px 16px var(--shade); }
 
 /* Sheet */
-.sheet { position: fixed; z-index: 2; left: 0; right: 0; bottom: 0; background: var(--sheet); border-radius: 30px 30px 0 0; box-shadow: 0 -8px 30px var(--shade); display: flex; flex-direction: column; transition: transform .28s cubic-bezier(.2, .8, .3, 1); will-change: transform; }
+.sheet { position: fixed; z-index: 2; left: 0; right: 0; top: 0; background: var(--sheet); border-radius: 30px 30px 0 0; box-shadow: 0 -8px 30px var(--shade); display: flex; flex-direction: column; transition: transform .42s cubic-bezier(.25, 1.12, .4, 1); will-change: transform; }
+.sheet::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 60px; background: var(--sheet); }   /* under the sheet when it springs past the top */
 .covered .top { visibility: hidden; }
 .sheet.drag, .floats.drag { transition: none; }
 .grab { flex: none; height: 30px; width: 100%; display: grid; place-items: center; border-radius: 30px 30px 0 0; touch-action: none; }
@@ -182,12 +184,22 @@ select { padding-right: 40px; text-overflow: ellipsis; background-image: linear-
 .link.danger { color: var(--danger); }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
 .acts .btn { flex: 1; }
-.seg { display: flex; padding: 4px; gap: 4px; border-radius: 16px; background: var(--field); }
-.seg label { flex: 1; position: relative; }
+.seg { position: relative; display: flex; padding: 4px; gap: 4px; border-radius: 16px; background: var(--field); }
+.seg label { flex: 1; min-width: 0; position: relative; }
+.seg::before {   /* the thumb: it slides to the chosen option */
+  content: ""; position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 4px - var(--n) * 4px) / var(--n)); border-radius: 12px;
+  background: var(--sheet); box-shadow: 0 1px 4px var(--shade); transform: translateX(calc(var(--i, 0) * (100% + 4px))); transition: transform .32s var(--spring);
+}
+.seg:has(label:nth-child(2)) { --n: 2; }
+.seg:has(label:nth-child(3)) { --n: 3; }
+.seg:has(label:nth-child(4)) { --n: 4; }
+.seg:has(label:nth-child(2) input:checked) { --i: 1; }
+.seg:has(label:nth-child(3) input:checked) { --i: 2; }
+.seg:has(label:nth-child(4) input:checked) { --i: 3; }
 .seg input { position: absolute; opacity: 0; inset: 0; }
-.seg span { display: block; text-align: center; padding: 8px 4px; border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--muted); cursor: pointer; }
-.seg input:checked + span { background: var(--sheet); color: var(--ink); box-shadow: 0 1px 4px var(--shade); }
-:root[data-theme="dark"] .seg input:checked + span { background: var(--grab); }
+.seg span { display: block; text-align: center; padding: 8px 4px; border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--muted); cursor: pointer; transition: color .2s; }
+.seg input:checked + span { color: var(--ink); }
+:root[data-theme="dark"] .seg::before { background: var(--grab); }
 .seg input:focus-visible + span { outline: 3px solid var(--accent); }
 .hint { font-size: 14px; color: var(--muted); line-height: 1.45; }
 .msg { font-size: 15px; color: var(--muted); }
@@ -232,7 +244,7 @@ body.trip .routecard { display: flex; }
 @media (min-width: 900px), (orientation: landscape) and (max-height: 520px) {
   .top { left: 16px; right: auto; width: 408px; top: 16px; }
   .sheet { left: 16px; right: auto; bottom: auto; width: 408px; top: calc(28px + var(--top-h)); max-height: calc(100dvh - 44px - var(--top-h)); border-radius: 28px; box-shadow: 0 8px 30px var(--shade); transition: none; }
-  .grab { display: none; }
+  .grab, .sheet::after { display: none; }
   .scroll { overflow-y: auto; padding-top: 24px; padding-bottom: 24px; }
   .floats { left: 440px; bottom: 8px; }
 }
@@ -242,10 +254,49 @@ body.trip .routecard { display: flex; }
   .chip { font-size: 14px; padding: 0 6px; }
   .floats { left: 368px; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Motion. Every movement answers something the person did; the script skips its own when the phone asks for less. */
+@keyframes appear { from { opacity: 0; } }
+@keyframes drop { from { opacity: 0; transform: translateY(-20px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes sheet-in { from { transform: translateY(100vh); } }
+@keyframes open-down { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+@keyframes tag-in { from { opacity: 0; transform: translate(-50%, -50%) scale(.4); } }
+@keyframes tag-out { to { opacity: 0; } }
+@keyframes line-in { from { stroke-dashoffset: 1; } }
+@keyframes road { to { background-position-x: 28px; } }
+.start .sheet { animation: sheet-in .6s var(--ease) backwards; }
+.bar, .routecard { animation: drop .4s var(--ease) backwards; }
+.note, #cycleBox, #saveTrip, #savedActs, #weekBox, #carForm, #mUse { animation: rise .28s var(--ease); }
+.sugg { transform-origin: top; animation: open-down .18s var(--ease); }
+.gauge i { transition: width .7s var(--ease); }
+button, .chip { transition: transform .22s var(--spring), background-color .2s, color .2s; }
+.round:active, .ib:active { transform: scale(.88); }
+.btn:active, .chip:active, .where:active, .fill button:active { transform: scale(.96); }
+.row:active, .st:active, #rcOpen:active { transform: scale(.985); }
+.tag button { animation: tag-in .34s var(--spring) backwards; animation-delay: var(--d, 0s); }
+.tag svg { animation: appear .2s backwards; animation-delay: var(--d, 0s); }
+.tag.gone { animation: tag-out .15s forwards; }
+#trendChart.draw .trend-line { stroke-dasharray: 1; animation: line-in .8s var(--ease); }
+#trendChart.draw .trend-area { animation: appear .5s .35s backwards; }
+#trendChart.draw .trend-dot { animation: appear .2s .7s backwards; }
+/* While a route is being looked up, road markings run along the button or the route card. */
+.routing #routeBtn, .routing .routecard { position: relative; overflow: hidden; }
+.routing #routeBtn::after, .routing .routecard::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px;
+  background: repeating-linear-gradient(90deg, var(--accent) 0 16px, transparent 16px 28px) 0 0 / 28px 100%; animation: road .45s linear infinite, appear .2s;
+}
+:root[data-theme="dark"].routing #routeBtn::after { background-image: repeating-linear-gradient(90deg, var(--on-fill) 0 16px, transparent 16px 28px); }
+@supports (interpolate-size: allow-keywords) {
+  details { interpolate-size: allow-keywords; }
+  details::details-content { height: 0; overflow: clip; transition: height .35s var(--ease), content-visibility .35s allow-discrete; }
+  details[open]::details-content { height: auto; }
+}
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }   /* the script grows the new theme from its button */
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::details-content { transition: none !important; animation: none !important; } }
 </style>
 </head>
-<body data-view="home">
+<body data-view="home" class="start">
 <div id="map" role="region" aria-label="Map"></div>
 
 <div class="top" id="top">
@@ -473,6 +524,38 @@ const store = {
 const today = () => new Date().toLocaleDateString("sv-SE");
 const euro = (n) => Number.isFinite(n) ? "€" + fmt(n, 2) : "–";
 const fmtKm = (km) => fmt(km, km < 10 ? 1 : 0) + " km";
+const STILL = matchMedia("(prefers-reduced-motion: reduce)");
+// Calls step(0..1, eased) every frame for ms, and last with exactly 1. Returns a function that stops it.
+function tween(ms, step) {
+  let id = 0;
+  const t0 = performance.now(), frame = (now) => {
+    const t = Math.min(1, Math.max(0, (now - t0) / ms));
+    if (t < 1) id = requestAnimationFrame(frame);
+    step(t < 1 ? (t < .5 ? 4 * t * t * t : 1 - Math.pow(2 - 2 * t, 3) / 2) : 1);
+  };
+  id = requestAnimationFrame(frame);
+  return () => cancelAnimationFrame(id);
+}
+// Runs a number up or down to its new value, like the counter on a pump. Only on the trip screen.
+const counters = new Map();   // element -> { shown, target, stop }
+function count(e, target, format, restart) {
+  const c = counters.get(e) || { shown: 0, target: NaN, stop: null };
+  counters.set(e, c);
+  if (!restart && c.stop && c.target === target) return;   // already on its way there
+  if (c.stop) { c.stop(); c.stop = null; }
+  const from = restart ? 0 : c.shown;
+  c.target = target;
+  if (STILL.matches || view !== "trip" || !Number.isFinite(target) || !Number.isFinite(from) || from === target) {
+    c.shown = target;
+    e.textContent = format(target);
+    return;
+  }
+  c.stop = tween(restart ? 900 : 450, (t) => {
+    c.shown = t < 1 ? from + (target - from) * t : target;
+    e.textContent = format(c.shown);
+    if (t === 1) c.stop = null;
+  });
+}
 const WIDE = matchMedia("(min-width: 900px), (orientation: landscape) and (max-height: 520px)");   // same as in the CSS
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -565,7 +648,9 @@ let view = "home";
 let fitPending = false;   // the map should move to the trip once its view is up, because the free space depends on it
 let draft = null;   // From, stops and To as they were when the search opened over a trip; Back restores them
 
+let moving = 1;   // 1 when the next view is a step forward, -1 when it is a step back
 function go(next, replace) {
+  moving = next === "home" ? -1 : 1;
   const prev = replace ? (history.state || {}).prev : view;
   history[replace ? "replaceState" : "pushState"]({ v: next, prev }, "");
   enter(next);
@@ -573,12 +658,15 @@ function go(next, replace) {
 function back() {
   if ((history.state || {}).prev) history.back(); else go("home", true);
 }
-addEventListener("popstate", (e) => enter((e.state || {}).v || "home"));
+addEventListener("popstate", (e) => {
+  moving = moving === 2 ? 1 : -1;
+  enter((e.state || {}).v || "home");
+});
 
 function enter(next) {
   if (view === "search" && next !== "search") {
     routeSeq++;   // a route still being calculated is no longer wanted
-    $("routeBtn").disabled = false;
+    setRouting(false);
     if (draft) { putPlaces(draft); draft = null; }
   }
   if (next === "home") closeTrip();
@@ -590,9 +678,12 @@ function enter(next) {
   if (view !== "station") pickStation(null);
   $("scroll").scrollTop = 0;
   setSnap(["search", "prices", "car"].includes(view) ? "full" : "mid");
-  if (view === "prices") renderTrend();   // it needs its width
+  if (view === "prices") { renderTrend(); drawTrendIn(); }   // it needs its width
   syncTop();
-  if (fitPending && (view === "trip" || view === "home")) { fitPending = false; fitMap(); }
+  if (fitPending && (view === "trip" || view === "home")) { fitPending = false; fitMap(); if (view === "trip") revealTrip(changed); }
+  if (changed && !STILL.matches) {
+    viewEl().animate([{ opacity: 0, transform: "translateX(" + moving * 32 + "px)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "cubic-bezier(.2, .8, .3, 1)" });
+  }
   if (changed) {
     const h = document.querySelector('.view[data-view="' + view + '"] h2');
     if (h) h.focus({ preventScroll: true });
@@ -624,12 +715,14 @@ function openSearch(focusId) {
 function openTrip() {
   draft = null;
   if (view === "trip") { enter("trip"); return; }
-  if (view !== "home" && (history.state || {}).prev === "trip") { history.back(); return; }
+  if (view !== "home" && (history.state || {}).prev === "trip") { moving = 2; history.back(); return; }   // 2: back in the history, but a step forward for the person
   go("trip", view !== "home");
 }
 
 function closeTrip() {
   if (!trip) return;
+  if (stopReveal) { stopReveal(); stopReveal = null; }
+  if (routeDrawn < 1) { routeDrawn = 1; if (mapReady) syncDrawn(); }
   trip = lastRoute = routeCoords = savedTrip = null;
   $("roundTrip").checked = false;
   $("perWeek").value = "";
@@ -661,7 +754,7 @@ function measureSheet() {
   return { low: Math.min(mid, view === "home" ? 112 : 128), mid, full };
 }
 function placeSheet(h) {
-  $("sheet").style.transform = "translateY(" + (snapHeights.full - h) + "px)";
+  $("sheet").style.transform = "translateY(" + (innerHeight - h) + "px)";
 }
 function layoutSheet() {
   const s = $("sheet");
@@ -821,9 +914,9 @@ function calc() {
   const litres = km * cons / 100, cost = litres * price;
   const seconds = trip && trip.seconds ? trip.seconds * times : 0;
 
-  $("rCost").textContent = euro(cost);
-  $("rCost").classList.toggle("long", $("rCost").textContent.length > 6);
-  $("rLitres").textContent = fmt(litres, 1) + " litres";
+  count($("rCost"), cost, euro);
+  $("rCost").classList.toggle("long", euro(cost).length > 6);
+  count($("rLitres"), litres, (n) => fmt(n, 1) + " litres");
   $("rSub").textContent = fmtKm(km) + (seconds ? ", " + fmtDuration(seconds) : "");
   $("roundText").textContent = round ? "Round trip" : "One way";
   const share = c.tank > 0 ? litres / c.tank * 100 : 0;
@@ -982,7 +1075,7 @@ function renderTrend() {
   });
   const line = xy.map((p) => p.join(",")).join(" ");
   svgEl(svg, "polygon", { class: "trend-area", points: M.left + "," + bottom + " " + line + " " + (M.left + plotW) + "," + bottom });
-  svgEl(svg, "polyline", { class: "trend-line", points: line });
+  svgEl(svg, "polyline", { class: "trend-line", points: line, pathLength: 1 });
   svgEl(svg, "circle", { class: "trend-dot", cx: xy[xy.length - 1][0], cy: xy[xy.length - 1][1], r: 4 });
   trendXTicks(pts, xy, range).forEach((t) => {
     const anchor = t.x < M.left + 20 ? "start" : t.x > M.left + plotW - 20 ? "end" : "middle";
@@ -990,6 +1083,15 @@ function renderTrend() {
   });
   trend = { pts, xy, fuel, width: W, cursor: svgEl(svg, "g", {}), active: -1 };
 }
+// Draws the line from left to right: when the prices open and when another range is picked.
+function drawTrendIn() {
+  const svg = $("trendChart");
+  svg.classList.remove("draw");
+  void svg.getBoundingClientRect();   // so the same animation starts again
+  svg.classList.add("draw");
+  setTimeout(() => svg.classList.remove("draw"), 1000);
+}
+
 function showTrendPoint(i) {
   if (!trend) return;
   trend.active = Math.max(0, Math.min(trend.pts.length - 1, i));
@@ -1039,6 +1141,7 @@ function wireTrend() {
   document.querySelectorAll('input[name="trendRange"]').forEach((r) => r.addEventListener("change", () => {
     store.set("fc.trendRange", r.value);
     renderTrend();
+    drawTrendIn();
   }));
   addEventListener("resize", renderTrend);
   const saved = store.get("fc.trendRange");
@@ -1159,7 +1262,10 @@ const MAP_COLOURS = {
 const FONT = ["Instrument Sans Medium", "Instrument Sans"], FONT_BOLD = ["Instrument Sans Bold", "Instrument Sans"];   // drawn from the page's font
 const mapData = { stations: EMPTY, route: EMPTY, ends: EMPTY, me: EMPTY };
 let map = null, mapReady = false, mapFailed = false;
-let tags = [];   // MapLibre markers holding the price tags
+let tags = new Map();   // what is on the map now: key -> MapLibre marker holding a price tag
+let routeDrawn = 1;     // how much of the route line shows, 0 to 1, while it draws itself
+let stopReveal = null;
+let meShown = false;
 
 const isDark = () => document.documentElement.getAttribute("data-theme") === "dark";
 
@@ -1182,7 +1288,7 @@ function mapStyle() {
   const app = (id) => ({ type: "geojson", data: mapData[id] });
   return {
     version: 8,
-    sources: { osm: { type: "vector", url: TILES }, stations: app("stations"), route: app("route"), ends: app("ends"), me: app("me") },
+    sources: { osm: { type: "vector", url: TILES }, stations: app("stations"), route: Object.assign(app("route"), { lineMetrics: true }), ends: app("ends"), me: app("me") },
     layers: [
       { id: "land", type: "background", paint: { "background-color": c.land } },
       { id: "forest", type: "fill", source: "osm", "source-layer": "landcover", filter: cls("wood"), paint: { "fill-color": c.forest, "fill-antialias": false } },
@@ -1200,11 +1306,11 @@ function mapStyle() {
       road("primary", ["primary"], c.main, [6, .8, 8, 1.5, 10, 3.2, 13, 6, 17, 21]),
       road("motorway", ["motorway", "trunk"], c.main, [5, .9, 8, 2.4, 10, 4.4, 13, 7.5, 17, 24]),
       { id: "rail", type: "line", source: "osm", "source-layer": "transportation", minzoom: 11, filter: cls("rail"), paint: { "line-color": c.border, "line-width": .8, "line-opacity": .6 } },
-      { id: "route-edge", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": c.land, "line-width": width(6, 9, 12, 12, 17, 18) } },
-      { id: "route-line", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": c.accent, "line-width": width(6, 5, 12, 7, 17, 11) } },
+      { id: "route-edge", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": c.land, "line-width": width(6, 9, 12, 12, 17, 18), ...drawnPart(c.land) } },
+      { id: "route-line", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": c.accent, "line-width": width(6, 5, 12, 7, 17, 11), ...drawnPart(c.accent) } },
       { id: "stations", type: "circle", source: "stations", paint: {
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 1.6, 9, 3, 12, 4.5, 16, 7], "circle-color": c.float, "circle-stroke-color": c.dot,
-        "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 6, 1.2, 10, 2, 16, 3] } },
+        "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 6, 1.2, 10, 2, 16, 3], "circle-opacity": stationsShown(), "circle-stroke-opacity": stationsShown() } },
       { id: "street-name", type: "symbol", source: "osm", "source-layer": "transportation_name", minzoom: 13.5, filter: cls("primary", "secondary", "tertiary", "minor", "trunk"),
         layout: { "symbol-placement": "line", "text-field": ["coalesce", ["get", "name:latin"], ["get", "name"]], "text-font": FONT, "text-size": 12 },
         paint: { "text-color": c.town, "text-halo-color": c.land, "text-halo-width": 1.6 } },
@@ -1214,13 +1320,14 @@ function mapStyle() {
       place("village", "village", 10.5, [10, 12, 14, 15], FONT, c.town),
       place("town", "town", 7, [7, 12, 12, 17], FONT, c.town),
       place("city", "city", 5, [5, 13, 10, 18, 13, 22], FONT_BOLD, c.ink),
-      { id: "me-area", type: "circle", source: "me", paint: { "circle-radius": 28, "circle-color": c.accent, "circle-opacity": .16 } },
+      { id: "me-area", type: "circle", source: "me", paint: { "circle-radius": meShown ? 28 : 0, "circle-radius-transition": { duration: 700 }, "circle-color": c.accent, "circle-opacity": .16 } },
       { id: "me", type: "circle", source: "me", paint: { "circle-radius": 8, "circle-color": c.accent, "circle-stroke-color": c.float, "circle-stroke-width": 3.5 } },
       // invisible text that keeps town names off the route and the dot
       { id: "route-space", type: "symbol", source: "route", layout: { "symbol-placement": "line", "symbol-spacing": 10, "text-field": "o", "text-font": FONT, "text-size": 9,
         "text-padding": 1, "text-allow-overlap": true, "text-rotation-alignment": "viewport" }, paint: { "text-opacity": 0 } },
       { id: "me-space", type: "symbol", source: "me", layout: { "text-field": "mm", "text-font": FONT, "text-size": 22 }, paint: { "text-opacity": 0 } },
-      { id: "ends", type: "circle", source: "ends", paint: { "circle-radius": ["case", ["get", "via"], 4.5, 7.5], "circle-color": c.float, "circle-stroke-color": c.accent, "circle-stroke-width": ["case", ["get", "via"], 3, 5] } },
+      { id: "ends", type: "circle", source: "ends", filter: ["!", ["get", "last"]], paint: { "circle-radius": ["case", ["get", "via"], 4.5, 7.5], "circle-color": c.float, "circle-stroke-color": c.accent, "circle-stroke-width": ["case", ["get", "via"], 3, 5] } },
+      { id: "finish", type: "circle", source: "ends", filter: ["get", "last"], paint: { ...finishSize(), "circle-color": c.float, "circle-stroke-color": c.accent } },
       { id: "end-names", type: "symbol", source: "ends", filter: ["!", ["get", "via"]],
         layout: { "text-field": ["get", "name"], "text-font": FONT_BOLD, "text-size": 18, "text-variable-anchor": ["top", "bottom", "right", "left"], "text-radial-offset": .95, "text-max-width": 9, "text-allow-overlap": false },
         paint: { "text-color": c.ink, "text-halo-color": c.land, "text-halo-width": 2.4 } }
@@ -1228,10 +1335,44 @@ function mapStyle() {
   };
 }
 
+// The parts of the style that change while a route draws itself.
+const drawnPart = (colour) => routeDrawn < 1 ? { "line-gradient": ["step", ["line-progress"], colour, routeDrawn, "rgba(0, 0, 0, 0)"] } : {};
+const stationsShown = () => routeDrawn < .5 ? 0 : 1;
+const finishSize = () => routeDrawn < 1 ? { "circle-radius": 0, "circle-stroke-width": 0 } : { "circle-radius": 7.5, "circle-stroke-width": 5 };
+
+function syncDrawn() {
+  const c = MAP_COLOURS[isDark() ? "dark" : "light"];
+  [["route-edge", c.land], ["route-line", c.accent]].forEach(([id, colour]) => map.setPaintProperty(id, "line-gradient", drawnPart(colour)["line-gradient"]));
+  ["circle-opacity", "circle-stroke-opacity"].forEach((k) => map.setPaintProperty("stations", k, stationsShown()));
+  Object.entries(finishSize()).forEach(([k, v]) => map.setPaintProperty("finish", k, v));
+}
+
+// The trip arrives: the line runs from start to finish, then the stations and prices appear. The cost counts up with it.
+function revealTrip(fromStart) {
+  if (stopReveal) { stopReveal(); stopReveal = null; }
+  if (fromStart && !STILL.matches) {
+    [[$("rCost"), euro], [$("rLitres"), (n) => fmt(n, 1) + " litres"]].forEach(([e, format]) => count(e, counters.get(e).target, format, true));
+    $("gaugeFill").animate([{ width: 0 }, {}], { duration: 900, easing: "cubic-bezier(.6, 0, .2, 1)" });
+    $("rsRecommend").animate([{ opacity: 0, transform: "translateY(16px) scale(.97)" }, { opacity: 1, transform: "none" }],
+      { duration: 420, delay: 380, easing: "cubic-bezier(.3, 1.25, .5, 1)", fill: "backwards" });
+  }
+  if (routeDrawn === 1) return;
+  stopReveal = tween(1200, (t) => {
+    routeDrawn = t;
+    if (mapReady) syncDrawn();
+    if (t === 1) { stopReveal = null; drawTags(); }
+  });
+}
+
 function setMapData(id, features) {
   mapData[id] = { type: "FeatureCollection", features };
   const source = mapReady && map.getSource(id);
   if (source) source.setData(mapData[id]);
+}
+function showMe() {   // the area around you grows out of the dot
+  if (!myPlace || !mapReady || meShown) return;
+  meShown = true;
+  map.setPaintProperty("me-area", "circle-radius", 28);
 }
 const point = (lat, lng, properties) => ({ type: "Feature", properties: properties || {}, geometry: { type: "Point", coordinates: [lng, lat] } });
 
@@ -1267,6 +1408,7 @@ async function initMap() {
   map.getCanvas().setAttribute("aria-label", "Map of fuel stations");
   map.on("style.load", () => {
     mapReady = true;
+    showMe();
     Object.keys(mapData).forEach((id) => { const s = map.getSource(id); if (s) s.setData(mapData[id]); });
   });
   map.on("error", (e) => { if (e.sourceId === "osm" || /openfreemap/.test(String((e.error || {}).url || (e.error || {}).message))) { mapFailed = true; syncMapNote(); } });
@@ -1297,7 +1439,7 @@ function mapPadding() {
 // Shows the whole route, or the area around you, or all of Lithuania.
 function fitMap(jump) {
   if (!map) return;
-  const opts = { padding: mapPadding(), maxZoom: 14, duration: jump ? 0 : 700 };
+  const opts = { padding: mapPadding(), maxZoom: 14, duration: jump ? 0 : 1000 };
   const pts = routeCoords || (trip ? trip.points.filter(hasCoords).map((p) => [p.lat, p.lng]) : []);
   if (pts.length) {
     let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
@@ -1331,33 +1473,42 @@ function stationAt(p) {
 // Prices go on the cheapest stations in view, as many as fit without touching each other, the dots of other
 // tags, or the end points. The recommended (or cheapest) station comes first, after the one that is open.
 const TAG_PLACES = [[0, -36], [30, -32], [-30, -32], [0, 36], [32, 30], [-32, 30], [52, 0], [-52, 0]];
-let tagKey = "";
 function drawTags() {
   if (!map) return;
-  const found = placeTags(), key = JSON.stringify(found.map((t) => [t.s.g, t.at, t.big, t.open, t.price]));
-  if (key === tagKey) return;
-  tagKey = key;
-  tags.forEach((m) => m.remove());
-  tags = found.map((t) => {
-    const box = el("div", "tag" + (t.big ? " best" : "") + (t.open ? " picked" : "")), svg = document.createElementNS(SVG_NS, "svg");
-    svgEl(svg, "line", { x1: 0, y1: 0, x2: t.at[0], y2: t.at[1] });
-    svgEl(svg, "circle", { cx: 0, cy: 0, r: t.big ? 6 : 4.5 });
-    const b = el("button", "", fmt(t.price, 3));
-    b.type = "button"; b.tabIndex = -1;   // the station lists are the keyboard way in
-    b.setAttribute("aria-label", brand(t.s.c) + ", " + t.s.a + ", " + fmt(t.price, 3) + " euros per litre");
-    b.style.left = t.at[0] + "px"; b.style.top = t.at[1] + "px";
-    b.addEventListener("click", (e) => { e.stopPropagation(); openStation(t.s); });
-    box.append(svg, b);
-    const holder = el("div");
-    holder.append(box);
-    holder.style.zIndex = t.big || t.open ? 3 : 1;
-    return new maplibregl.Marker({ element: holder, anchor: "top-left" }).setLngLat([t.s.g[1], t.s.g[0]]).addTo(map);
+  const found = placeTags(), next = new Map();
+  found.forEach((t) => {
+    const key = JSON.stringify([t.s.g, t.at, t.big, t.open, t.price]);
+    next.set(key, tags.get(key) || tagMarker(t, next.size));
   });
+  tags.forEach((m, key) => {
+    if (next.has(key)) return;
+    if (STILL.matches) { m.remove(); return; }
+    m.getElement().firstChild.classList.add("gone");
+    setTimeout(() => m.remove(), 150);
+  });
+  tags = next;
+}
+
+function tagMarker(t, i) {
+  const box = el("div", "tag" + (t.big ? " best" : "") + (t.open ? " picked" : "")), svg = document.createElementNS(SVG_NS, "svg");
+  box.style.setProperty("--d", i * 45 + "ms");   // one after the other, the best first
+  svgEl(svg, "line", { x1: 0, y1: 0, x2: t.at[0], y2: t.at[1] });
+  svgEl(svg, "circle", { cx: 0, cy: 0, r: t.big ? 6 : 4.5 });
+  const b = el("button", "", fmt(t.price, 3));
+  b.type = "button"; b.tabIndex = -1;   // the station lists are the keyboard way in
+  b.setAttribute("aria-label", brand(t.s.c) + ", " + t.s.a + ", " + fmt(t.price, 3) + " euros per litre");
+  b.style.left = t.at[0] + "px"; b.style.top = t.at[1] + "px";
+  b.addEventListener("click", (e) => { e.stopPropagation(); openStation(t.s); });
+  box.append(svg, b);
+  const holder = el("div");
+  holder.append(box);
+  holder.style.zIndex = t.big || t.open ? 3 : 1;
+  return new maplibregl.Marker({ element: holder, anchor: "top-left" }).setLngLat([t.s.g[1], t.s.g[0]]).addTo(map);
 }
 
 function placeTags() {
   const found = [];
-  if (!mapStations.length) return found;
+  if (!mapStations.length || routeDrawn < 1) return found;
   const pad = mapPadding(), W = innerWidth, H = innerHeight;
   const area = { l: WIDE.matches ? pad.left - 50 : 6, r: W - 6, t: WIDE.matches ? 10 : $("top").offsetHeight + 20, b: WIDE.matches ? H - 30 : H - (pad.bottom - 30) - 24 };
   const best = routeCoords ? routeRecommendation && routeRecommendation.item.station : homeCheapest;
@@ -1591,6 +1742,7 @@ function useMyLocation(asked, fillFrom) {
     const lat = pos.coords.latitude, lng = pos.coords.longitude;
     myPlace = { lat, lng, label: LOCATION_LABEL };
     setMapData("me", [point(lat, lng)]);
+    showMe();
     if (!trip && (view === "home" || view === "search")) fitMap();
     findMyMunicipality(lat, lng);
     let label = LOCATION_LABEL;
@@ -1732,11 +1884,16 @@ function routeMessage(text, isError) {
   [$("routeMsg"), $("tripMsg")].forEach((m) => { m.textContent = text; m.classList.toggle("err", !!isError); });
 }
 
+function setRouting(on) {
+  $("routeBtn").disabled = on;
+  document.documentElement.classList.toggle("routing", on);
+}
+
 // Calculates the route for the fields and shows it. Until it succeeds, the trip on screen stays as it was.
 let routeSeq = 0;
 async function calculateRoute() {
   const mine = ++routeSeq;
-  $("routeBtn").disabled = true;
+  setRouting(true);
   routeMessage("Finding the route...");
   try {
     const a = await resolvePlace(places, "origin", $("origin"));
@@ -1763,15 +1920,18 @@ async function calculateRoute() {
     routeMessage(e instanceof TypeError ? "Could not reach the address or routing service. Check your connection." : e.message, true);
     return false;
   } finally {
-    if (mine === routeSeq) $("routeBtn").disabled = false;
+    if (mine === routeSeq) setRouting(false);
   }
 }
 
 // Puts the current trip on the map and in the sheet.
 function showTrip() {
   const pts = trip.points;
+  if (stopReveal) { stopReveal(); stopReveal = null; }
+  routeDrawn = routeCoords && mapReady && !STILL.matches ? 0 : 1;
+  if (routeDrawn === 0) syncDrawn();
   setMapData("route", routeCoords ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: routeCoords.map((c) => [c[1], c[0]]) } }] : []);
-  setMapData("ends", pts.filter(hasCoords).map((p) => point(p.lat, p.lng, { name: shortName(p.label), via: p !== pts[0] && p !== pts[pts.length - 1] })));
+  setMapData("ends", pts.filter(hasCoords).map((p) => point(p.lat, p.lng, { name: shortName(p.label), via: p !== pts[0] && p !== pts[pts.length - 1], last: p === pts[pts.length - 1] })));
   if (map && mapReady) map.setStyle(mapStyle());   // the town labels leave out the end points' names
   renderRouteCard();
   syncSaved();
@@ -1837,7 +1997,7 @@ function drawRecommendation() {
   $("rsRecommend").hidden = !rec;
   $("rsPlain").hidden = !routeCoords || !lea || !!rec;
   $("rsPlain").textContent = n ? "Prices on this route are within a few cents of each other, so any station will do."
-    : "No stations within " + RS_DETOUR_KM + " km of this route.";
+    : "No stations along this route.";
   if (!rec) return;
   const s = rec.item.station, on = !!stopFor(s);
   $("rsRecTitle").textContent = (on ? "Stopping at " : "Fill up at ") + brand(s.c) + ", " + fmt(rec.item.price, 3);
@@ -1848,7 +2008,7 @@ function drawRecommendation() {
 function drawRouteStationRows() {
   const n = routeItems.length, ul = $("rsList");
   $("routeStations").hidden = !n;
-  $("rsSummary").textContent = n + (n === 1 ? " station" : " stations") + " within " + RS_DETOUR_KM + " km";
+  $("rsSummary").textContent = n + (n === 1 ? " station" : " stations") + " along the route";
   ul.innerHTML = "";
   const ordered = RouteStations.sortItems(routeItems, "along");
   (rsShowAll ? ordered : ordered.slice(0, RS_ROWS)).forEach((it) => {
@@ -2045,7 +2205,7 @@ $("rcSwap").addEventListener("click", async () => {
 $("addStop").addEventListener("click", () => addStop());
 $("typeDistance").addEventListener("click", () => {
   routeSeq++;
-  $("routeBtn").disabled = false;
+  setRouting(false);
   savedTrip = lastRoute = routeCoords = null;
   trip = { points: [], seconds: 0, typed: true };
   $("distHint").textContent = "";
@@ -2145,9 +2305,18 @@ function syncTheme() {
 }
 $("themeBtn").addEventListener("click", () => {
   const next = isDark() ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", next);
-  store.set("fc.theme", next);
-  syncTheme();
+  const apply = () => {
+    document.documentElement.setAttribute("data-theme", next);
+    store.set("fc.theme", next);
+    syncTheme();
+  };
+  if (!document.startViewTransition || STILL.matches) { apply(); return; }
+  // The new colours spread out from the button.
+  const b = $("themeBtn").getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+  const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)), at = "px at " + x + "px " + y + "px)";
+  document.startViewTransition(apply).ready.then(() => {
+    document.documentElement.animate({ clipPath: ["circle(0" + at, "circle(" + far + at] }, { duration: 550, easing: "cubic-bezier(.5, 0, .2, 1)", pseudoElement: "::view-transition-new(root)" });
+  }).catch(() => {});   // skipped, for example when the page is in the background: the colours have changed anyway
 });
 // Until a choice is saved, follow the system setting when it changes.
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => {
@@ -2173,6 +2342,7 @@ const savedOrs = store.get("fc.orsKey");
 if (savedOrs) $("orsKey").value = savedOrs;
 $("orsKey").addEventListener("change", (e) => store.set("fc.orsKey", e.target.value.trim() || null));
 enter("home");
+$("sheet").addEventListener("animationend", (e) => { if (e.target === $("sheet")) document.body.classList.remove("start"); });
 addEventListener("DOMContentLoaded", initMap);   // after the deferred map library
 if (!store.get("fc.locationDenied")) useMyLocation(false, true);
 </script>

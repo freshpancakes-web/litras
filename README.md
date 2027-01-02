@@ -29,7 +29,7 @@ Once opened online, the page opens offline too. Offline, the calculator, your ca
 | File | Purpose |
 |---|---|
 | `fuel-calculator.html` | The whole app. It also works when opened straight from the file. |
-| `trial.html` | A trial of the new design, next to the live app: the same features with a full-screen map (MapLibre, OpenFreeMap tiles). It shares its saved trips and cars with `fuel-calculator.html`. It can't be installed and isn't linked from the app. |
+| `trial.html` | A trial of the new design, next to the live app: the same features with a full-screen map (MapLibre, OpenFreeMap tiles). It shares its saved trips and cars with `fuel-calculator.html`. Its movements stay off when the phone asks for reduced motion. It can't be installed and isn't linked from the app. |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Make the page installable and let it open offline. `sw.js` never caches `config.js` (it passes it through with a time limit); change `CACHE_NAME` in it to replace the cached copy in a release. |
 | `route-stations.js`, `drive-split.js` | Route maths: stations along the route, and the city/mixed/highway split from road speeds (below 60 km/h city, above 85 km/h highway). |
 | `prices.js` | Station prices, written by `update_prices.py`. Don't edit it by hand. |

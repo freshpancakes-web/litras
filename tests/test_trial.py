@@ -44,10 +44,10 @@ class TrialTest(unittest.TestCase):
     _nominatim, _prices = base.AppTest._nominatim, base.AppTest._prices
     stations_trio = base.AppTest.stations_trio
 
-    def open(self, theme="light", width=390, height=844, prices="fixture", history=(), geo="hold", stations=None, storage=None, tiles=True, library=True):
+    def open(self, theme="light", width=390, height=844, prices="fixture", history=(), geo="hold", stations=None, storage=None, tiles=True, library=True, motion="reduce"):
         self.history, self.stations = list(history), stations
         ctx = self.browser.new_context(viewport={"width": width, "height": height}, color_scheme=theme, locale="en-GB",
-                                       has_touch=True, service_workers="block", reduced_motion="reduce")
+                                       has_touch=True, service_workers="block", reduced_motion=motion)
         self.contexts.append(ctx)
         ctx.add_init_script(base.GEO_STUB.replace("__MODE__", geo))
         for k, v in (storage or {}).items():
@@ -94,7 +94,7 @@ class TrialTest(unittest.TestCase):
         page.click("#whereTo")
         page.fill("#origin", "Vilnius")
         page.fill("#dest", "Kaunas")
-        page.click("#routeBtn")
+        page.press("#dest", "Enter")
         self.wait_view("trip")
         return page
 
@@ -382,6 +382,52 @@ class TrialTest(unittest.TestCase):
     def test_missing_map_background_is_explained(self):
         self.open(tiles=False)
         self.page.wait_for_function("document.getElementById('mapNote').textContent.startsWith(\"The map background isn't\")")
+
+    def test_station_heading(self):
+        self.route_with(stations=[base.station("Kaunas", 2.0, 40, 0.5)])
+        self.assertRegex(self.text("rsSummary"), r"^1 station along the route$")
+
+    def test_route_without_stations_says_so(self):
+        self.route_with(stations=[base.station("Kaunas", 2.0, 10, 40)])
+        self.assertEqual(self.text("rsPlain"), "No stations along this route.")
+
+    # ----- motion (the other tests run with it off) -----
+
+    def settled(self):
+        self.page.wait_for_function("routeDrawn === 1 && !stopReveal && [...counters.values()].every(c => !c.stop)")
+
+    def test_motion_ends_on_the_right_numbers(self):
+        page = self.route_with(stations=[base.station("Kaunas", 2.0, 40, 0.5)], motion="no-preference")
+        self.assertNotEqual(self.text("rCost"), "€12.60")   # still counting
+        self.settled()
+        self.assertEqual(self.text("rCost"), "€12.60")
+        self.assertEqual(self.text("rLitres"), "6.3 litres")
+        self.assertIsNone(page.evaluate("map.getPaintProperty('route-line', 'line-gradient') || null"))
+        self.assertEqual(page.evaluate("map.getPaintProperty('stations', 'circle-opacity')"), 1)
+        page.wait_for_function("document.querySelectorAll('.tag').length === 1")
+        page.click("label:has(#roundTrip)")
+        page.wait_for_function("document.getElementById('rCost').textContent === '€25.20'")
+
+    def test_leaving_during_the_motion_leaves_nothing_half_drawn(self):
+        page = self.route_with(stations=[base.station("Kaunas", 2.0, 40, 0.5)], motion="no-preference")
+        page.go_back()
+        self.wait_view("home")
+        self.settled()
+        self.assertEqual(page.evaluate("map.getPaintProperty('stations', 'circle-opacity')"), 1)
+        page.wait_for_function("document.querySelectorAll('.tag:not(.gone)').length === 1")
+
+    def test_motion_without_the_map(self):
+        self.route_with(stations=[base.station("Kaunas", 2.0, 40, 0.5)], motion="no-preference", library=False)
+        self.settled()
+        self.assertEqual(self.text("rCost"), "€12.60")
+
+    def test_theme_button_with_motion(self):
+        page = self.open(motion="no-preference")
+        page.click("#themeBtn")
+        page.wait_for_function("document.documentElement.dataset.theme === 'dark' && mapReady")
+        page.wait_for_function("!document.getAnimations().some(a => a.effect.pseudoElement)")
+        page.click("#themeBtn")
+        page.wait_for_function("document.documentElement.dataset.theme === 'light'")
 
     def test_credits(self):
         self.open()
